@@ -117,11 +117,18 @@ const CHEST_TXT={silver:'{0}–{1} монет · игрушка · +{2} Сиян
    Кто пригласил, игра у друга запоминает в S.ref (из start_param). Засчитать друга пригласившему
    (S.invites) сможет только сервер — без него устройства друг друга не видят. */
 const BOT='snowtree_game_bot';
-const inviteLink=()=>`https://t.me/${BOT}?startapp=r${TG_USER&&TG_USER.id||0}`;
-function shareInvite(){const link=inviteLink(),text=tl('Наряжай со мной новогоднюю ёлку в «Снежном шаре»! 🎄');
+/* виды ссылок: r — приглашение в игру, d — вызов на дуэль (после буквы — id игрока в Telegram) */
+const LINK_TXT={r:'Наряжай со мной новогоднюю ёлку в «Снежном шаре»! 🎄',d:'Вызываю тебя на снежную дуэль в «Снежном шаре»! ❄️ Сможешь сбить мои игрушки?'};
+const gameLink=k=>`https://t.me/${BOT}?startapp=${k}${TG_USER&&TG_USER.id||0}`;
+/* «Отправить другу»: в Telegram открывает выбор контактов/чатов; в браузере просто копирует ссылку */
+function shareLink(k){const link=gameLink(k),text=tl(LINK_TXT[k]);
  if(TG&&TG.openTelegramLink){try{TG.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent(text));return}catch(e){}}
- const done=()=>toast(tl('Ссылка скопирована — отправь её другу'));
- try{navigator.clipboard.writeText(link).then(done,()=>toast(link))}catch(e){toast(link)}}
+ copyLink(k)}
+/* «Скопировать ссылку»: новый способ (clipboard), а если телефон его не даёт — старый через скрытое поле */
+function copyLink(k){const link=gameLink(k),ok=()=>toast(tl('Ссылка скопирована — отправь её другу'));
+ const old=()=>{try{const t=document.createElement('textarea');t.value=link;t.setAttribute('readonly','');t.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(t);t.select();t.setSelectionRange(0,link.length);const r=document.execCommand('copy');t.remove();r?ok():toast(link)}catch(e){toast(link)}};
+ try{navigator.clipboard.writeText(link).then(ok,old)}catch(e){old()}}
+const shareBtns=k=>`<div class="shr"><button class="btn gold" data-share="${k}">📨 ${tl('Отправить другу')}</button><button class="btn ghost" data-copy="${k}">🔗 ${tl('Скопировать ссылку')}</button></div>`;
 const INV=[{n:1,cr:10,box:'ginger'},{n:2,cr:15,box:'candy'},{n:3,cr:20,chest:'gold'},{n:5,cr:30,chest:'magic'},{n:10,cr:50,chest:'ice'},{n:25,cr:100,chest:'ice'}];
 const invReady=()=>INV.filter(r=>S.invites>=r.n&&!(S.invGot||[]).includes(r.n));
 function invPrize(r){const C=r.box?ADV_BOX[r.box]:CHESTS.find(c=>c.id===r.chest);return {C,name:tl(C.n),img:r.box?`img/${C.img}.webp`:`img/chest-${C.id}.webp`,open:r.chest?`img/chest-${C.id}-open.webp`:null}}
@@ -152,7 +159,8 @@ let S;try{S=JSON.parse(saved!=null?saved:localStorage.getItem(KEY))}catch(e){}if
 if(S.chestAt>Date.now()+CHEST_MS)S.chestAt=Date.now()+CHEST_MS; /* таймер из старой версии (4 часа) */
 if(!S.hung)S.hung=[...new Set([...S.inv,...S.tree].filter(o=>o&&o.g).map(o=>o.id))];
 /* пришёл по ссылке друга — запоминаем, кто пригласил (только новичку и не себя самого) */
-{const sp=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param||'',m=/^r(\d+)$/.exec(sp);if(m&&m[1]!=='0'&&!S.ref&&!S.hero&&!(TG_USER&&String(TG_USER.id)===m[1]))S.ref=m[1]}
+const START=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param||''; // что пришло в ссылке ?startapp=
+{const sp=START,m=/^[rd](\d+)$/.exec(sp);if(m&&m[1]!=='0'&&!S.ref&&!S.hero&&!(TG_USER&&String(TG_USER.id)===m[1]))S.ref=m[1]}
 const save=()=>{S.ts=Date.now();const j=JSON.stringify(S);try{localStorage.setItem(KEY,j)}catch(e){}CLOUD.push(j)};
 const $=id=>document.getElementById(id);
 
@@ -364,6 +372,7 @@ const VIEWS={
  duel:()=>{if(!opp)opp=newOpp();qDay();
   return `<div class="vs"><div>${mini(S.stage,1)}<b>${tl('Ты')}</b><small>${STAGES[S.stage].n}</small></div><em>VS</em><div>${mini(opp.st)}<b>${opp.n}</b><small>${STAGES[opp.st].n}</small></div></div>
   <button class="btn gold" style="width:100%;min-height:52px;font-size:19px" data-fight>${tl('В бой!')}</button>
+  <h3 class="gsec">${tl('Позвать друга в бой')}</h3>${shareBtns('d')}
   <p class="note" style="margin-top:8px">${tl('Сбей снежками все игрушки с ёлки соперника. Пока соперник — бот, онлайн-бой с друзьями сделаем позже.')}</p>
   <p class="note">${tl('Боёв с полной наградой сегодня: {0} из {1}',Math.max(0,DUEL_FULL-S.q.played),DUEL_FULL)}</p>
   <h3 class="gsec">${tl('Задания дня')}</h3><div class="list">${QUESTS.map(q=>{const v=Math.min(S.q[q.k],q.t),done=v>=q.t,got=S.q.cl.includes(q.id);
@@ -383,7 +392,7 @@ const VIEWS={
   /* подарки друзьям заработают вместе с сервером — пока только в тест-режиме */
   return `${DEBUG?`<div class="item"><div><b>${tl('Подарок другу')}</b><small>${tl('Раз в день можно повесить игрушку на ёлку друга.')}</small></div><button class="btn gold" data-gift ${gave?'disabled':''}>${tl(gave?'Завтра':'Подарить')}</button></div>
   <div class="item" style="margin-top:8px"><div><b>${tl('Тест: подарок от друга')}</b><small>${tl('Так выглядит, когда подарок получаешь ты.')}</small></div><button class="btn ghost" data-getgift>${tl('Получить')}</button></div>`:''}
-  <div class="col"><h3>${tl('За приглашения')}<span>${tl('приглашено: {0}',S.invites)}</span></h3></div><p class="note">${tl('Позови друзей в игру — за них крутые награды: кристаллы, подарки и сундуки!')}</p><button class="btn gold" style="width:100%;margin-bottom:10px" data-share>🎁 ${tl('Пригласить друга')}</button><div class="list">${INV.map(r=>{const P=invPrize(r),got=(S.invGot||[]).includes(r.n),ready=S.invites>=r.n&&!got;
+  <div class="col"><h3>${tl('За приглашения')}<span>${tl('приглашено: {0}',S.invites)}</span></h3></div><p class="note">${tl('Позови друзей в игру — за них крутые награды: кристаллы, подарки и сундуки!')}</p>${shareBtns('r')}<div class="list">${INV.map(r=>{const P=invPrize(r),got=(S.invGot||[]).includes(r.n),ready=S.invites>=r.n&&!got;
    return `<div class="item inv${ready?' ready':''}${got?' got':''}"><img class="invimg" src="${P.img}" alt=""><div><b>${r.n} ${tl(r.n===1?'друг':r.n<5?'друга':'друзей')}</b><small>${tl('{0} кристаллов + {1}',r.cr,P.name)}</small></div>${got?'<b style="color:#7dffb0">✓</b>':ready?`<button class="btn gold" data-invclaim="${r.n}">${tl('Забрать')}</button>`:`<small class="invp">${Math.min(S.invites,r.n)}/${r.n}</small>`}</div>`}).join('')}</div>
   <p class="note">${tl('Друг засчитается только после своей первой дуэли.')}</p>${DEBUG?`<button class="btn ghost" style="width:100%" data-invite>${tl('Тест: +1 приглашённый друг')}</button>
   <button class="reset" data-reset>${tl(resetArm?'Точно? Нажми ещё раз':'Сбросить весь прогресс (тест)')}</button>`:''}`}
@@ -416,7 +425,8 @@ $('sBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
  if('speed' in b.dataset){const sp=speedPrice();if(S.crys<sp)return toast(tl('Нужно {0} кристаллов',sp));S.crys-=sp;S.chestAt=Date.now();toast(tl('Сундук готов — открывай!'))}
  if('gift' in b.dataset){S.giftDay=today();S.coins+=10;toast(tl('Игрушка улетела другу. +10 монет за доброту'))}
  if('getgift' in b.dataset)toast(tl('Друг повесил тебе «{0}» — она в коробке',give(roll(0)).n));
- if('share' in b.dataset){shareInvite();return}
+ if(b.dataset.share){shareLink(b.dataset.share);return}
+ if(b.dataset.copy){copyLink(b.dataset.copy);return}
  if('invite' in b.dataset){S.invites++;toast(tl(INV.some(r=>r.n===S.invites)?'Друг приглашён! Забери награду':'Друг приглашён'))}
  if(b.dataset.invclaim)claimInv(+b.dataset.invclaim);
  if('login' in b.dataset)claimLogin();
@@ -648,6 +658,8 @@ sndBtnPaint();if(DEBUG){window.dbgSND=SND;window.dbgPlay=()=>PLAY[0][0]+":"+PLAY
 render();renderGifts();spawnGifts();
 /* первый вход за день — сразу показываем награду за вход */
 if(S.hero&&S.tut===0)setTimeout(startTut,700); // обучение не досмотрели — продолжаем
+/* пришёл по ссылке «вызов на дуэль» — сразу открываем окно Дуэли (бой с другом онлайн — после сервера) */
+else if(S.hero&&/^d\d+$/.test(START))setTimeout(()=>{openSheet('duel');toast(tl('Друг вызывает тебя на снежную дуэль!'))},700);
 else if(S.hero&&loginState().ready)setTimeout(()=>openSheet('daily'),700);
 }
 

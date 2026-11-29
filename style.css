@@ -282,3 +282,4 @@ img{-webkit-touch-callout:none;-webkit-user-drag:none}
 .hl{outline:3px solid #ffe08a;outline-offset:3px;border-radius:16px;animation:hlp 1.1s ease-in-out infinite}
 @keyframes hlp{50%{outline-color:rgba(255,224,138,.2);outline-offset:6px}}
 @media(prefers-reduced-motion:reduce){.tk-in,.hl{animation:none}}
+.shr{display:flex;gap:8px;margin:0 0 10px}.shr .btn{flex:1;font-size:15px;padding:8px 6px}
