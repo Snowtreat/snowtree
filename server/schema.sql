@@ -1,4 +1,4 @@
--- база игроков «Снежного шара»
+-- база игроков «Снежной ёлки»
 -- ref — кто пригласил; counted=1 — друг сыграл первую дуэль и засчитан пригласившему
 CREATE TABLE IF NOT EXISTS players(
   id INTEGER PRIMARY KEY,
@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS players(
   duels INTEGER NOT NULL DEFAULT 0,
   stage INTEGER NOT NULL DEFAULT 0,
   created INTEGER,
-  seen INTEGER
+  seen INTEGER,
+  nick TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_players_ref ON players(ref);
 
@@ -20,3 +21,6 @@ CREATE TABLE IF NOT EXISTS duels(
   seed INTEGER, state TEXT, shots TEXT, res TEXT, created INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_duels_created ON duels(created);
+
+-- база уже создана раньше? поле ника добавлялось так (один раз):
+-- ALTER TABLE players ADD COLUMN nick TEXT;

@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#15114a">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="lang.js?v=3"></script>
-<title>Снежный шар</title>
+<script src="lang.js?v=4"></script>
+<title>Снежная ёлка</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -68,6 +68,7 @@
     <div class="bar"><i id="barI"></i></div>
     <div class="sub"><span id="glowTxt">Сияние 0</span><span id="nextTxt"></span></div>
   </div>
+  <div class="onl" id="onl" hidden></div>
 </div>
 
 <nav class="nav"><div>
@@ -87,6 +88,13 @@
   <h2>Выбери своего героя</h2><p>Он будет встречать тебя на площади и в дуэлях. Поменять можно потом, нажав на аватар.</p>
   <div class="hp-cards"><button class="hp-card" data-hero="m"><span class="hp-art" id="hpM"><img src="img/hero-m.webp" alt=""></span><b>Добрый странник</b></button>
   <button class="hp-card" data-hero="f"><span class="hp-art" id="hpF"><img src="img/hero-f.webp" alt=""></span><b>Снежная хозяюшка</b></button></div>
+  <button class="btn ghost hp-nick" id="nickEdit" hidden>✏️ Сменить ник</button>
+  </div></div>
+<div class="hero-pick" id="nickBox"><div class="hp-in">
+  <h2>Придумай ник</h2><p>Его увидят друзья и соперники в дуэлях.</p>
+  <input class="nick-in" id="nickIn" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+  <div class="nick-err" id="nickErr"></div>
+  <button class="btn gold nick-ok" id="nickOk">Готово</button>
   </div></div>
 <div class="arena" id="arena"><canvas id="ac"></canvas>
   <div class="ahud"><div class="aside" id="hudP"></div><div class="amid"><b id="aTurn">Твой ход</b><span id="aWind"></span></div><div class="aside r" id="hudB"></div></div>
@@ -98,6 +106,6 @@
 <div class="talk" id="talk"><div class="tk-in"><span class="ava big" id="tkAva"></span><div class="tk-b"><b id="tkName"></b><p id="tkText"></p><div class="tk-btns"><button class="btn tk-skip" id="tkSkip">Пропустить</button><button class="btn gold" id="tkNext">Далее</button></div></div></div></div>
 <div class="toast" id="toast"></div>
 
-<script src="game.js?v=3"></script>
+<script src="game.js?v=4"></script>
 </body>
 </html>

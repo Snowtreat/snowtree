@@ -284,3 +284,9 @@ img{-webkit-touch-callout:none;-webkit-user-drag:none}
 @media(prefers-reduced-motion:reduce){.tk-in,.hl{animation:none}}
 .shr{display:flex;gap:8px;margin:0 0 10px}.shr .btn{flex:1;font-size:15px;padding:8px 6px}
 .waitbox{text-align:center;padding:8px 0}.waitbox .shr{margin-top:14px}.wspin{font-size:44px;display:inline-block;animation:wspin 2.4s linear infinite}@keyframes wspin{to{transform:rotate(360deg)}}
+/* ник и счётчик онлайна */
+.nick-in{font:inherit;font-size:20px;font-weight:800;width:100%;max-width:320px;padding:12px 14px;border-radius:14px;border:2px solid var(--line);background:rgba(255,255,255,.1);color:#fff;text-align:center;outline:none}
+.nick-in:focus{border-color:#ffe08a}.nick-err{min-height:22px;margin:8px 0 10px;color:#ff9aaa;font-size:14px;font-weight:700}
+.nick-ok{width:100%;max-width:320px;min-height:50px;font-size:18px}.hp-nick{margin-top:16px;width:100%}
+.onl{align-self:center;font-size:12px;font-weight:800;color:#e3ffef;background:rgba(10,40,25,.5);border:1px solid rgba(125,255,176,.35);padding:3px 10px;border-radius:99px;backdrop-filter:blur(3px)}
+.onl[hidden]{display:none}

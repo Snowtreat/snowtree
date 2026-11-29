@@ -1,4 +1,4 @@
-/* Снежный шар — вся логика игры. Тексты переводятся через tl() из lang.js, стили — в style.css */
+/* Снежная ёлка — вся логика игры. Тексты переводятся через tl() из lang.js, стили — в style.css */
 /* ===== Telegram Mini App =====
    Если игра открыта внутри Telegram — разворачиваем на весь экран,
    запрещаем закрытие свайпом вниз (мешает рогатке и перетаскиванию игрушек)
@@ -39,7 +39,7 @@ const API=window.SNOW_API||'https://snowglobe.khaymykv.workers.dev'; // SNOW_API
 function api(path,data){if(!API||!TG||!TG.initData)return Promise.resolve(null);
  return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({},data,{initData:TG.initData}))}).then(r=>r.ok?r.json():null).catch(()=>null)}
 /* переводим готовую разметку страницы на выбранный язык (lang.js) */
-trDom(document.body);document.title=tl('Снежный шар');document.getElementById('langCode').textContent=LANG.toUpperCase();
+trDom(document.body);document.title=tl('Снежная ёлка');document.getElementById('langCode').textContent=LANG.toUpperCase();
 function bootGame(saved){ // saved — строка сохранения, выбранная при запуске (см. конец файла)
 const STAGES=[{n:tl('Росток'),s:3,u:tl('3 места для игрушек')},{n:tl('Маленькая ёлочка'),s:6,u:tl('+3 места и новый снежок для дуэлей')},{n:tl('Пушистая'),s:9,u:tl('гирлянды в магазине и сундук получше')},{n:tl('Большая'),s:13,u:tl('звезда-верхушка и новая арена')},{n:tl('Сказочная'),s:18,u:tl('свечение и золотая рамка')}];
 /* пороги Сияния для этапов ёлки. Обычный игрок получает ~250 Сияния в день, активный ~450
@@ -124,7 +124,7 @@ const CHEST_TXT={silver:'{0}–{1} монет · игрушка · +{2} Сиян
    (S.invites) сможет только сервер — без него устройства друг друга не видят. */
 const BOT='snowtree_game_bot';
 /* виды ссылок: r — приглашение в игру, d — вызов на дуэль (после буквы — id игрока в Telegram) */
-const LINK_TXT={r:'Наряжай со мной новогоднюю ёлку в «Снежном шаре»! 🎄',d:'Вызываю тебя на снежную дуэль в «Снежном шаре»! ❄️ Сможешь сбить мои игрушки?'};
+const LINK_TXT={r:'Наряжай со мной новогоднюю ёлку в «Снежной ёлке»! 🎄',d:'Вызываю тебя на снежную дуэль в «Снежной ёлке»! ❄️ Сможешь сбить мои игрушки?'};
 const gameLink=k=>`https://t.me/${BOT}?startapp=${k}${TG_USER&&TG_USER.id||0}`;
 /* «Отправить другу»: в Telegram открывает выбор контактов/чатов; в браузере просто копирует ссылку */
 /* k: r — в игру, d — на дуэль (с сервером — настоящий бой вживую, см. challenge), w — ещё раз ту же ссылку из окна ожидания */
@@ -164,11 +164,49 @@ function joinLive(code){api('/live/join',{code,info:myInfo()}).then(r=>{
 const shareBtns=k=>`<div class="shr"><button class="btn gold" data-share="${k}">📨 ${tl('Отправить другу')}</button><button class="btn ghost" data-copy="${k}">🔗 ${tl('Скопировать ссылку')}</button></div>`;
 /* ответ сервера: сколько друзей засчитано и кто они. Число приглашённых только растёт */
 let FRIENDS=null;
-function fromServer(r){if(!r||!r.ok)return;FRIENDS=Array.isArray(r.friends)?r.friends:[];
+function fromServer(r){if(!r||!r.ok)return;if(r.stats)showOnline(r.stats);if(!Array.isArray(r.friends))return;FRIENDS=r.friends;
  const n=r.invites|0;if(n>S.invites){const was=S.invites;S.invites=n;save();toast(tl(INV.some(x=>x.n>was&&x.n<=n)?'Друг приглашён! Забери награду':'Друг приглашён'))}
  dots();if(cur==='friends'&&sheet.classList.contains('on'))$('sBody').innerHTML=VIEWS.friends()}
 const friendsHTML=()=>FRIENDS&&FRIENDS.length?`<h3 class="gsec">${tl('Твои друзья в игре')}</h3><div class="list">${FRIENDS.map(f=>`<div class="item"><div><b>${esc(f.n)}</b><small>${STAGES[f.st|0].n}</small></div><small class="invp">${f.ok?'✓':tl('ждём первую дуэль')}</small></div>`).join('')}</div>`:'';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* ===== Ник игрока ===== Копия server/nick.js (сервер проверяет ник ещё раз — менять оба файла вместе).
+   Возвращает '' если ник подходит, иначе причину: 'len' | 'chars' | 'bad'.
+   Мат и оскорбления ищем после «очистки»: латиница-двойники → кириллица, цифры → буквы,
+   убираем пробелы/знаки и повторы букв (х у у й → хуй, xyй → хуй, 3л0й → злой). */
+const NICK_BAD = ['хуй', 'хуе', 'хуи', 'хуя', 'хуля', 'хули', 'пизд', 'пезд', 'пизж', 'еба', 'ебл', 'ебу', 'ебн', 'ебт', 'ебик', 'заеб', 'уеб', 'выеб', 'бля', 'блят',
+  'мудак', 'мудил', 'пидор', 'пидар', 'пидр', 'педик', 'педр', 'гандон', 'гондон', 'залуп', 'шлюх', 'дроч', 'манда', 'курва', 'сука', 'суки', 'сучк', 'мразь', 'мрази',
+  'хохол', 'хохл', 'кацап', 'москал', 'жид', 'нигер', 'негр', 'чурк', 'хач', 'даун', 'дебил', 'чмо', 'уебан', 'долбоеб', 'дибил', 'гитлер', 'нацист', 'админ', 'модератор', 'поддержк', 'пидтримк',
+  'fuck', 'fuk', 'fvck', 'phuck', 'shit', 'bitch', 'cunt', 'dick', 'pussy', 'nigger', 'nigga', 'niga', 'fag', 'whore', 'slut', 'porn', 'sex', 'nazi', 'hitler', 'rape', 'admin', 'moderator', 'support', 'telegram'];
+const N_VIS = { a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у', u: 'и', '0': 'о', '3': 'з', '4': 'ч', '6': 'б', '1': 'и', '@': 'а' };
+const N_PHO = { a: 'а', b: 'б', c: 'к', d: 'д', e: 'е', f: 'ф', g: 'г', h: 'х', i: 'и', j: 'й', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', q: 'к', r: 'р', s: 'с', t: 'т', u: 'у', v: 'в', w: 'в', x: 'х', y: 'й', z: 'з', '0': 'о', '3': 'з', '4': 'ч', '6': 'б', '1': 'и', '@': 'а' };
+const N_LAT = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i' };
+const N_UK = { 'ё': 'е', 'і': 'и', 'ї': 'и', 'є': 'е', 'ґ': 'г', 'ы': 'и', 'й': 'и' };
+const n_squash = s => s.replace(/(.)\1+/g, '$1');
+const n_clean = (s, map) => n_squash([...s].map(c => map[c] || N_UK[c] || c).join('').replace(/[^a-zа-я]/g, ''));
+const N_BADN = NICK_BAD.map(w => n_clean(w, {}));
+
+function checkNick(raw) {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if ([...s].length < 3 || [...s].length > 16) return 'len';
+  if (!/^[A-Za-zА-Яа-яЁёІіЇїЄєҐґ0-9 _.\-]+$/.test(s) || (s.match(/[A-Za-zА-Яа-яЁёІіЇїЄєҐґ]/g) || []).length < 2) return 'chars';
+  const low = s.toLowerCase();
+  const vars = [n_clean(low, N_VIS), n_clean(low, N_PHO), n_clean(low, N_LAT), n_clean(low, {})];
+  if (vars.some(v => N_BADN.some(b => b && v.includes(b)))) return 'bad';
+  return '';
+}
+const NICK_ERR={len:()=>tl('Ник — от 3 до 16 символов'),chars:()=>tl('Можно буквы, цифры, пробел и _ . -'),bad:()=>tl('Такой ник нельзя — придумай другой')};
+/* окно «Придумай ник». then — что делать после (обучение, бой с другом…) */
+function askNick(then){const box=$('nickBox'),inp=$('nickIn'),err=$('nickErr'),ok=$('nickOk');
+ const fn=String(TG_USER&&TG_USER.first_name||'').replace(/\s+/g,' ').trim().slice(0,16);
+ inp.value=S.nick||(fn&&!checkNick(fn)?fn:'');err.textContent='';ok.disabled=false;box.classList.add('on');setTimeout(()=>{try{inp.focus()}catch(e){}},350);
+ const fin=nick=>{S.nick=nick;save();box.classList.remove('on');ok.disabled=false;try{inp.blur()}catch(e){}toast(tl('Приятно познакомиться, {0}!',nick));if(then)then()};
+ const done=()=>{const v=inp.value.replace(/\s+/g,' ').trim(),why=checkNick(v);if(why){err.textContent=NICK_ERR[why]();return}
+  if(!liveOK())return fin(v); // без сервера — только на этом устройстве
+  ok.disabled=true;api('/nick',{nick:v}).then(r=>{if(r&&r.ok)return fin(r.nick);ok.disabled=false;if(r&&NICK_ERR[r.error])err.textContent=NICK_ERR[r.error]();else fin(v)})}; // сервер не ответил — ник уйдёт при следующем входе
+ ok.onclick=done;inp.onkeydown=e=>{if(e.key==='Enter')done()};inp.oninput=()=>{err.textContent=''}}
+/* счётчики на площади: сколько сейчас в игре и всего игроков (с сервера) */
+function showOnline(s){const el=$('onl');if(!el||!s||!s.total)return;const f=n=>Number(n||0).toLocaleString(LANG==='en'?'en-US':'ru-RU');
+ el.textContent='🟢 '+tl('Онлайн: {0}',f(s.online))+' · '+tl('Игроков: {0}',f(s.total));el.hidden=false}
 const INV=[{n:1,cr:10,box:'ginger'},{n:2,cr:15,box:'candy'},{n:3,cr:20,chest:'gold'},{n:5,cr:30,chest:'magic'},{n:10,cr:50,chest:'ice'},{n:25,cr:100,chest:'ice'}];
 const invReady=()=>INV.filter(r=>S.invites>=r.n&&!(S.invGot||[]).includes(r.n));
 function invPrize(r){const C=r.box?ADV_BOX[r.box]:CHESTS.find(c=>c.id===r.chest);return {C,name:tl(C.n),img:r.box?`img/${C.img}.webp`:`img/chest-${C.id}.webp`,open:r.chest?`img/chest-${C.id}-open.webp`:null}}
@@ -509,9 +547,10 @@ function tkEnd(silent){if(!tk)return;clearInterval(tk.timer);document.querySelec
 $('tkNext').onclick=e=>{e.stopPropagation();tkNext()};$('tkSkip').onclick=e=>{e.stopPropagation();tkEnd()};document.querySelector('.tk-b').onclick=()=>tkNext();
 function startTut(){S.tut=0;save();talk(TUT.map((s,i)=>({text:i?tl(s.t):tl(s.t,heroName()),el:s.el})),()=>{S.tut=1;save();if(loginState().ready)setTimeout(()=>openSheet('daily'),300)})}
 document.querySelectorAll('[data-hero]').forEach(b=>b.onclick=()=>{const first=!S.hero;S.hero=b.dataset.hero;save();$('heroPick').classList.remove('on');showAva();
- if(first&&LIVE_IN){S.tut=0;save();setTimeout(()=>joinLive(LIVE_IN[1]),400)} // пришёл на дуэль — сначала бой, обучение покажем при следующем входе
- else if(first)setTimeout(startTut,500);else toast(tl(S.hero==='m'?'Добро пожаловать, Добрый странник!':'Добро пожаловать, Снежная хозяюшка!'))});
-$('ava').onclick=()=>$('heroPick').classList.add('on');
+ /* первый раз: ник → обучение (или сразу бой, если пришёл по ссылке-вызову; обучение покажем при следующем входе) */
+ if(first)askNick(()=>{if(LIVE_IN){S.tut=0;save();setTimeout(()=>joinLive(LIVE_IN[1]),300)}else setTimeout(startTut,400)});else toast(tl(S.hero==='m'?'Добро пожаловать, Добрый странник!':'Добро пожаловать, Снежная хозяюшка!'))});
+$('ava').onclick=()=>{$('nickEdit').hidden=!S.hero;$('heroPick').classList.add('on')};
+$('nickEdit').onclick=()=>{$('heroPick').classList.remove('on');askNick(null)};
 if(!S.hero)$('heroPick').classList.add('on');showAva();
 function steam(){if(reduce||!S.hero||document.hidden)return;const m=$('mouth');for(let i=0;i<3;i++)setTimeout(()=>{const p=document.createElement('i');p.className='steam';p.style.setProperty('--sx',((Math.random()-.3)*3).toFixed(1)+'cqw');m.appendChild(p);setTimeout(()=>p.remove(),2500)},i*220)}
 setInterval(steam,3200);
@@ -736,13 +775,19 @@ document.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.c
 sndBtnPaint();if(DEBUG){window.dbgSND=SND;window.dbgPlay=()=>PLAY[0][0]+":"+PLAY.length}
 
 render();renderGifts();spawnGifts();
-api('/hello',{ref:S.ref||null,stage:S.stage}).then(fromServer); // сервер: отметиться и узнать про друзей
+api('/hello',{ref:S.ref||null,stage:S.stage,nick:S.nick||null}).then(fromServer); // сервер: отметиться, ник, друзья, онлайн
+/* онлайн: раз в минуту, пока игра на экране, отмечаемся на сервере и обновляем счётчики */
+setInterval(()=>{if(!document.hidden)api('/ping').then(fromServer)},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)api('/ping').then(fromServer)});
+function afterStart(d){
+if(S.hero&&LIVE_IN)setTimeout(()=>joinLive(LIVE_IN[1]),d); // пришёл по ссылке-вызову — сразу в бой с другом
+else if(S.hero&&S.tut===0)setTimeout(startTut,d); // обучение не досмотрели — продолжаем
+/* ссылка «вызов на дуэль» без сервера — просто открываем окно Дуэли */
+else if(S.hero&&/^d\d+$/.test(START))setTimeout(()=>{openSheet('duel');toast(tl('Друг вызывает тебя на снежную дуэль!'))},d);
 /* первый вход за день — сразу показываем награду за вход */
-if(S.hero&&LIVE_IN)setTimeout(()=>joinLive(LIVE_IN[1]),700); // пришёл по ссылке-вызову — сразу в бой с другом
-else if(S.hero&&S.tut===0)setTimeout(startTut,700); // обучение не досмотрели — продолжаем
-/* пришёл по ссылке «вызов на дуэль» — сразу открываем окно Дуэли (бой с другом онлайн — после сервера) */
-else if(S.hero&&/^d\d+$/.test(START))setTimeout(()=>{openSheet('duel');toast(tl('Друг вызывает тебя на снежную дуэль!'))},700);
-else if(S.hero&&loginState().ready)setTimeout(()=>openSheet('daily'),700);
+else if(S.hero&&loginState().ready)setTimeout(()=>openSheet('daily'),d)}
+/* у игрока ещё нет ника (старое сохранение) — сначала спрашиваем ник */
+if(S.hero&&!S.nick)setTimeout(()=>askNick(()=>afterStart(300)),600);else afterStart(700);
 }
 
 /* ===== Запуск =====

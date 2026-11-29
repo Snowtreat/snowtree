@@ -1,4 +1,7 @@
-/* Сервер «Снежного шара» — Cloudflare Worker + база D1.
+import { onUpdate, setup, hookSecret } from './bot.js';
+import { checkNick, tidyNick } from './nick.js';
+
+/* Сервер «Снежной ёлки» — Cloudflare Worker + база D1.
    Что делает сейчас:
    • проверяет, что запрос пришёл из Telegram от настоящего игрока (подпись initData токеном бота);
    • запоминает игроков и кто кого пригласил;
@@ -9,6 +12,8 @@
 
 const ORIGINS = ['https://snowtreat.github.io', 'http://localhost:8765', 'http://localhost:8766']; // localhost — для проверки на компьютере
 const MAX_AGE = 7 * 24 * 3600; // initData старше недели не принимаем
+let STATS = { t: 0 };
+const pub = s => ({ online: s.online, total: s.total });
 
 export default {
   async fetch(req, env) {
@@ -21,28 +26,65 @@ export default {
     };
     const out = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
-    if (req.method !== 'POST') return out({ ok: true, name: 'snowglobe' });
+    if (req.method !== 'POST') return out({ ok: true, name: 'snowtree' });
+    const path = new URL(req.url).pathname;
+    const db = env.DB, now = Math.floor(Date.now() / 1000);
+
+    /* онлайн и всего игроков; считаем не чаще раза в минуту (запрос по всей таблице) */
+    const stats = async (full) => {
+      if (!full && STATS.t > now - 60) return STATS;
+      const r = await db.prepare(`SELECT COUNT(*) AS total, SUM(seen > ?1) AS online, SUM(seen > ?2) AS day, SUM(created > ?2) AS fresh FROM players`).bind(now - 300, now - 86400).first();
+      STATS = { t: now, total: r.total | 0, online: Math.max(1, r.online | 0), day: r.day | 0, fresh: r.fresh | 0 };
+      if (full) STATS.duels = ((await db.prepare(`SELECT COUNT(*) AS n FROM duels WHERE created > ?1 AND b_id IS NOT NULL`).bind(now - 86400).first()).n) | 0;
+      return STATS;
+    };
+
+    /* сообщения боту от Telegram (вебхук). Чужие запросы отсекаем по секрету в заголовке */
+    if (path === '/tg') {
+      if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await hookSecret(env)) return new Response('no', { status: 403 });
+      try { await onUpdate(env, await req.json(), stats); } catch (e) { console.log('tg', e && e.message); }
+      return new Response('ok');
+    }
+    /* оформление бота: вызываю я (Claude) с ключом ADMIN_KEY после изменений текстов бота */
+    if (path === '/admin/setup') {
+      if (!env.ADMIN_KEY || req.headers.get('X-Admin-Key') !== env.ADMIN_KEY) return new Response('no', { status: 403 });
+      return out(await setup(env, new URL(req.url).origin));
+    }
 
     let body;
     try { body = await req.json(); } catch (e) { return out({ error: 'bad json' }, 400); }
     const user = await checkInit(body.initData || '', env.BOT_TOKEN);
     if (!user) return out({ error: 'auth' }, 401);
 
-    const path = new URL(req.url).pathname;
-    const db = env.DB, now = Math.floor(Date.now() / 1000), id = user.id;
+    const id = user.id;
     const name = String(user.first_name || user.username || 'Player').slice(0, 40);
-
+    // имя для других игроков: ник (если выбран), иначе имя из Telegram
+    const dname = async () => ((await db.prepare(`SELECT nick FROM players WHERE id=?1`).bind(id).first()) || {}).nick || name;
 
     if (path === '/hello') {
       // новый игрок: запоминаем, кто пригласил (только при первом входе и не себя самого)
       let ref = parseInt(body.ref, 10);
       if (!Number.isFinite(ref) || ref <= 0 || ref === id) ref = null;
       const stage = Math.max(0, Math.min(4, parseInt(body.stage, 10) || 0));
-      await db.prepare(`INSERT INTO players(id,name,ref,stage,created,seen) VALUES(?1,?2,?3,?4,?5,?5)
-        ON CONFLICT(id) DO UPDATE SET name=?2, stage=?4, seen=?5`).bind(id, name, ref, stage, now).run();
-      return out(await me(db, id));
+      const nick = body.nick && !checkNick(body.nick) ? tidyNick(body.nick) : null;
+      await db.prepare(`INSERT INTO players(id,name,ref,stage,created,seen,nick) VALUES(?1,?2,?3,?4,?5,?5,?6)
+        ON CONFLICT(id) DO UPDATE SET name=?2, stage=?4, seen=?5, nick=COALESCE(?6,nick)`).bind(id, name, ref, stage, now, nick).run();
+      return out({ ...(await me(db, id)), stats: pub(await stats()) });
     }
 
+    if (path === '/ping') {
+      // игрок в игре: отметка «онлайн» (пишем не чаще раза в минуту)
+      await db.prepare(`UPDATE players SET seen=?2 WHERE id=?1 AND seen < ?3`).bind(id, now, now - 60).run();
+      return out({ ok: true, stats: pub(await stats()) });
+    }
+
+    if (path === '/nick') {
+      const why = checkNick(body.nick);
+      if (why) return out({ ok: false, error: why });
+      const nick = tidyNick(body.nick);
+      await db.prepare(`UPDATE players SET nick=?2 WHERE id=?1`).bind(id, nick).run();
+      return out({ ok: true, nick });
+    }
     if (path === '/duel') {
       // сыграна дуэль: при первой — друг засчитывается пригласившему
       await db.prepare(`UPDATE players SET duels=duels+1, counted=CASE WHEN ref IS NOT NULL THEN 1 ELSE counted END, seen=?2 WHERE id=?1`).bind(id, now).run();
@@ -62,7 +104,7 @@ export default {
       if (path === '/live/new') {
         const seed = Math.floor(Math.random() * 2 ** 31);
         const r = await db.prepare(`INSERT OR IGNORE INTO duels(code,a_id,a_name,a_info,seed,state,shots,a_seen,created) VALUES(?1,?2,?3,?4,?5,'wait','[]',?6,?6)`)
-          .bind(code, id, name, info, seed, now).run();
+          .bind(code, id, await dname(), info, seed, now).run();
         if (!r.meta.changes) return out({ error: 'exists' }, 409);
         return out({ ok: true });
       }
@@ -77,7 +119,7 @@ export default {
         // вызов ждёт, а его автор был на связи последние 2 минуты (пока он отправлял ссылку, игра могла быть свёрнута)
         if (d.state !== 'wait' || now - d.a_seen > 120) return out({ error: 'gone' }, 410);
         const r = await db.prepare(`UPDATE duels SET b_id=?2,b_name=?3,b_info=?4,state='play',b_seen=?5 WHERE code=?1 AND state='wait'`)
-          .bind(code, id, name, info, now).run();
+          .bind(code, id, await dname(), info, now).run();
         if (!r.meta.changes) return out({ error: 'gone' }, 410);
         return out(view(await db.prepare(`SELECT * FROM duels WHERE code=?1`).bind(code).first(), 'b', now));
       }
@@ -133,7 +175,7 @@ function cleanInfo(x) {
 
 /* что игра получает о себе: сколько друзей засчитано и кто они */
 async function me(db, id) {
-  const { results } = await db.prepare(`SELECT name, stage, counted FROM players WHERE ref=?1 ORDER BY created LIMIT 100`).bind(id).all();
+  const { results } = await db.prepare(`SELECT COALESCE(nick, name) AS name, stage, counted FROM players WHERE ref=?1 ORDER BY created LIMIT 100`).bind(id).all();
   return { ok: true, invites: results.filter(r => r.counted).length, friends: results.map(r => ({ n: r.name, st: r.stage, ok: !!r.counted })) };
 }
 
