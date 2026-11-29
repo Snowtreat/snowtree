@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#15114a">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="lang.js"></script>
+<title>Снежный шар</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+ <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b0"/><stop offset=".45" stop-color="#f2b950"/><stop offset="1" stop-color="#a8661a"/></linearGradient>
+ <linearGradient id="cw1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a8642f"/><stop offset="1" stop-color="#5e2f14"/></linearGradient>
+ <linearGradient id="cw2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9803f"/><stop offset="1" stop-color="#8a4a20"/></linearGradient>
+ <radialGradient id="gAura"><stop offset="0" stop-color="#fff0a0" stop-opacity=".95"/><stop offset="1" stop-color="#ffd36b" stop-opacity="0"/></radialGradient>
+ <radialGradient id="ndl" cx=".35" cy=".25" r=".95"><stop offset="0" stop-color="#7ddba4"/><stop offset=".45" stop-color="#2b8a62"/><stop offset="1" stop-color="#0f4436"/></radialGradient>
+ <radialGradient id="ndl0" cx=".35" cy=".25" r=".95"><stop offset="0" stop-color="#b4ec9c"/><stop offset=".5" stop-color="#5aae66"/><stop offset="1" stop-color="#2a6a40"/></radialGradient>
+ <linearGradient id="sng" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#f1ecff"/><stop offset="1" stop-color="#c9bcf2"/></linearGradient>
+ <linearGradient id="amb" x1="0" x2="1"><stop offset="0" stop-color="#ffc66b" stop-opacity=".28"/><stop offset=".45" stop-color="#ffc66b" stop-opacity="0"/><stop offset=".6" stop-color="#8a6cff" stop-opacity="0"/><stop offset="1" stop-color="#8a6cff" stop-opacity=".35"/></linearGradient>
+ <linearGradient id="trunk" x1="0" x2="1"><stop offset="0" stop-color="#9a5c34"/><stop offset="1" stop-color="#4a2410"/></linearGradient>
+ <radialGradient id="aura"><stop offset="0" stop-color="#ffe7a3" stop-opacity=".9"/><stop offset="1" stop-color="#ffe7a3" stop-opacity="0"/></radialGradient>
+ <linearGradient id="gold" x1="0" x2="1"><stop offset="0" stop-color="#b9761c"/><stop offset=".5" stop-color="#ffe08a"/><stop offset="1" stop-color="#b9761c"/></linearGradient>
+ <filter id="lgb" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="8"/></filter>
+ <filter id="lg" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3"/></filter>
+ <radialGradient id="cIn"><stop offset="0" stop-color="#fffbe0"/><stop offset="1" stop-color="#ffd36b" stop-opacity="0"/></radialGradient>
+</defs></svg>
+<div class="wrap"><div class="stage" id="stage">
+  <button class="house" style="left:4.3%;top:20.3%;width:35.6%;height:16.1%" data-open="shop" aria-label="Магазин"></button>
+  <button class="house" style="left:62.2%;top:18.5%;width:37.2%;height:17.9%" data-open="duel" aria-label="Дуэль"></button>
+  <button class="house" style="left:0;top:35.3%;width:33%;height:18.5%" data-open="tour" aria-label="Турнир"></button>
+  <button class="house" style="left:70.1%;top:38.9%;width:29.9%;height:15.3%" data-open="friends" aria-label="Друзья"></button>
+  <button class="house" style="left:0;top:64%;width:35.6%;height:21%" data-open="col" aria-label="Коллекции"></button>
+  <button class="house" style="left:67%;top:64%;width:33%;height:21%" data-open="daily" aria-label="Награды"></button>
+  <span data-w="11" class="sign" style="left:25.3%;top:26.4%;--r:0deg">Магазин</span>
+  <span data-w="12.2" class="sign" style="left:77.2%;top:26.5%;--r:-0.5deg">Дуэль</span>
+  <span data-w="13" class="sign" style="left:16.5%;top:44%;--r:-1.2deg">Турнир</span>
+  <span data-w="11.4" class="sign" style="left:85.5%;top:46%;--r:1.8deg">Друзья</span>
+  <span data-w="15" class="sign s" style="left:18.3%;top:71.2%;--r:-2deg">Коллекции</span>
+  <span data-w="13.4" class="sign" style="left:84.1%;top:71.5%;--r:1.7deg">Награды</span>
+  <span class="badge" style="left:93%;top:66.4%" id="dailyTxt">×2</span>
+  <span class="badge dot" style="left:74.5%;top:66.6%" id="advDot">!</span>
+  <span class="badge dot" style="left:88%;top:21.5%" id="questDot">!</span>
+  <span class="badge dot" style="left:95%;top:41.5%" id="invDot">!</span>
+
+  <div class="globe" id="globe" role="button" tabindex="0" aria-label="Ёлка. Нажми, чтобы стряхнуть снег">
+    <div class="treebox" id="treeBox"><div class="sway" id="sway"><img id="treeImg" src="img/tree-1-top.webp" alt=""><div id="garG" class="gar"></div><div id="topG"></div><div id="treeG"></div></div><img id="treeBase" class="mound" src="img/mound.webp" alt=""></div>
+  </div>
+  <span class="plaque" id="stLbl" role="button" tabindex="0">Этап 1</span>
+  <div class="hero off" id="heroBox"><img id="heroOnPlaza" alt="Твой герой"><i class="mouth" id="mouth"></i></div>
+  <button class="chest" id="chestBtn" aria-label="Сундук"><span class="cwrap"><img id="chestImg" src="img/chest-closed.webp" alt=""></span><span class="chip" id="chestTxt">—</span></button>
+  <div id="gifts"></div>
+</div></div>
+<canvas id="snowfall" aria-hidden="true"></canvas>
+
+<div class="ui-top">
+  <div class="pills"><button class="ava" id="ava" aria-label="Сменить героя"></button>
+    <div class="pill" title="Монеты"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#f2b950" stroke="#a8661a"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#c9862a" stroke-width="2"/><ellipse cx="9" cy="7.5" rx="2.5" ry="1.6" fill="#fff6d8"/></svg><span id="coins">0</span><i class="plus">+</i></div>
+    <div class="pill" title="Кристаллы"><svg viewBox="0 0 24 24"><path d="M12 2 21 9 12 22 3 9Z" fill="#ff5a9a" stroke="#a3203d"/><path d="M12 2 16 9 12 22 8 9Z" fill="#ffb3d0"/><path d="M3 9h18" stroke="#c9304f" stroke-width="1.2"/></svg><span id="crys">0</span><i class="plus">+</i></div>
+    <button class="pill snd" id="sndBtn" aria-label="Звук"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#ffe08a" stroke="#a8661a" stroke-linejoin="round"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="#ffe08a" stroke-width="2" stroke-linecap="round"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="#ffe08a" stroke-width="2" stroke-linecap="round"/><path class="xx" d="M16 9l5 6M21 9l-5 6" stroke="#ff8a9a" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    <button class="pill lng" id="langBtn" data-open="lang" aria-label="Язык"><b id="langCode">RU</b></button>
+  </div>
+  <div class="card grow-sign" id="growSign">
+    <div class="stg"><b id="stName">Росток</b><span id="stNum">Этап 1 из 5</span></div>
+    <div class="bar"><i id="barI"></i></div>
+    <div class="sub"><span id="glowTxt">Сияние 0</span><span id="nextTxt"></span></div>
+  </div>
+</div>
+
+<nav class="nav"><div>
+  <button data-open="tree"><img src="img/nav-tree.webp" alt=""><span>Ёлка</span></button>
+  <button data-open="shop"><img src="img/nav-shop.webp" alt=""><span>Магазин</span></button>
+  <button data-open="duel" class="main"><img src="img/nav-duel.webp" alt=""><span>Дуэль</span></button>
+  <button data-open="col"><img src="img/nav-col.webp" alt=""><span>Коллекции</span></button>
+  <button data-open="friends"><img src="img/nav-friends.webp" alt=""><span>Друзья</span></button>
+</div></nav>
+
+<div class="sheet" id="sheet"><div class="panel" role="dialog" aria-modal="true">
+  <div class="ph"><h2 id="sTitle"></h2><button class="x" id="sClose" aria-label="Закрыть">×</button></div>
+  <div id="sBody"></div>
+</div></div>
+<div class="placing" id="placing"><img id="plImg" alt=""><span>Нажми на ёлку, куда повесить</span><button class="btn ghost" id="plCancel" style="min-height:40px;padding:4px 12px">Отмена</button></div>
+<div class="hero-pick" id="heroPick"><div class="hp-in">
+  <h2>Выбери своего героя</h2><p>Он будет встречать тебя на площади и в дуэлях. Поменять можно потом, нажав на аватар.</p>
+  <div class="hp-cards"><button class="hp-card" data-hero="m"><span class="hp-art" id="hpM"><img src="img/hero-m.webp" alt=""></span><b>Добрый странник</b></button>
+  <button class="hp-card" data-hero="f"><span class="hp-art" id="hpF"><img src="img/hero-f.webp" alt=""></span><b>Снежная хозяюшка</b></button></div>
+  </div></div>
+<div class="arena" id="arena"><canvas id="ac"></canvas>
+  <div class="ahud"><div class="aside" id="hudP"></div><div class="amid"><b id="aTurn">Твой ход</b><span id="aWind"></span></div><div class="aside r" id="hudB"></div></div>
+  <div class="ahint" id="aHint">Потяни пальцем назад и отпусти — как из рогатки</div>
+  <button class="x aquit" id="aQuit" aria-label="Выйти из боя">×</button>
+  <div class="ares" id="aRes"></div>
+</div>
+<div class="loot" id="loot" role="dialog" aria-modal="true"><div class="lbox"><h3 id="lootT"></h3><img id="lootImg" alt=""><div class="litems" id="lootItems"></div><button class="btn gold" id="lootOk">Забрать!</button></div></div>
+<div class="talk" id="talk"><div class="tk-in"><span class="ava big" id="tkAva"></span><div class="tk-b"><b id="tkName"></b><p id="tkText"></p><div class="tk-btns"><button class="btn tk-skip" id="tkSkip">Пропустить</button><button class="btn gold" id="tkNext">Далее</button></div></div></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="game.js"></script>
+</body>
+</html>
