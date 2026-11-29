@@ -551,6 +551,8 @@ document.querySelectorAll('[data-hero]').forEach(b=>b.onclick=()=>{const first=!
  if(first)askNick(()=>{if(LIVE_IN){S.tut=0;save();setTimeout(()=>joinLive(LIVE_IN[1]),300)}else setTimeout(startTut,400)});else toast(tl(S.hero==='m'?'Добро пожаловать, Добрый странник!':'Добро пожаловать, Снежная хозяюшка!'))});
 $('ava').onclick=()=>{$('nickEdit').hidden=!S.hero;$('heroPick').classList.add('on')};
 $('nickEdit').onclick=()=>{$('heroPick').classList.remove('on');askNick(null)};
+/* «+» у монет и кристаллов: монеты — магазин; кристаллы пока не продаются (Telegram Stars — позже) — подсказка, где их взять */
+document.querySelectorAll('.ui-top .pill').forEach((p,i)=>{if(!p.querySelector('.plus'))return;p.style.cursor='pointer';p.onclick=()=>{if(p.title===tl('Монеты')||i===0)openSheet('shop');else toast(tl('Кристаллы дают за задания дня, календарь, коллекции и друзей. Скоро — покупка за Telegram Stars ⭐'))}});
 if(!S.hero)$('heroPick').classList.add('on');showAva();
 function steam(){if(reduce||!S.hero||document.hidden)return;const m=$('mouth');for(let i=0;i<3;i++)setTimeout(()=>{const p=document.createElement('i');p.className='steam';p.style.setProperty('--sx',((Math.random()-.3)*3).toFixed(1)+'cqw');m.appendChild(p);setTimeout(()=>p.remove(),2500)},i*220)}
 setInterval(steam,3200);
