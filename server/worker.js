@@ -3,10 +3,11 @@
    • проверяет, что запрос пришёл из Telegram от настоящего игрока (подпись initData токеном бота);
    • запоминает игроков и кто кого пригласил;
    • засчитывает приглашённого друга после его первой дуэли;
-   • отдаёт игроку число засчитанных друзей и список друзей в игре.
+   • отдаёт игроку число засчитанных друзей и список друзей в игре;
+   • проводит дуэли с друзьями вживую (/live/…).
    Токен бота хранится в секрете BOT_TOKEN (wrangler secret put BOT_TOKEN), в коде его нет. */
 
-const ORIGINS = ['https://snowtreat.github.io', 'http://localhost:8765'];
+const ORIGINS = ['https://snowtreat.github.io', 'http://localhost:8765', 'http://localhost:8766']; // localhost — для проверки на компьютере
 const MAX_AGE = 7 * 24 * 3600; // initData старше недели не принимаем
 
 export default {
@@ -31,6 +32,7 @@ export default {
     const db = env.DB, now = Math.floor(Date.now() / 1000), id = user.id;
     const name = String(user.first_name || user.username || 'Player').slice(0, 40);
 
+
     if (path === '/hello') {
       // новый игрок: запоминаем, кто пригласил (только при первом входе и не себя самого)
       let ref = parseInt(body.ref, 10);
@@ -47,9 +49,87 @@ export default {
       return out(await me(db, id));
     }
 
+    /* ===== Дуэль с другом вживую =====
+       A создаёт вызов (/live/new) и ждёт; B открывает ссылку (/live/join) — бой начинается.
+       Броски по очереди: шот № 0, 2, 4… — A, № 1, 3, 5… — B. Каждый игрок сам считает, попал ли он,
+       и отправляет итог броска (/live/shot): o = номер сбитой игрушки 0..4, -1 промах, -2 не успел.
+       Оба раз в ~секунду спрашивают /live/poll: новые броски + не пропал ли соперник. */
+    if (path.startsWith('/live/')) {
+      const code = String(body.code || '');
+      if (!/^[a-z0-9]{6,12}$/.test(code)) return out({ error: 'code' }, 400);
+      const info = JSON.stringify(cleanInfo(body.info));
+
+      if (path === '/live/new') {
+        const seed = Math.floor(Math.random() * 2 ** 31);
+        const r = await db.prepare(`INSERT OR IGNORE INTO duels(code,a_id,a_name,a_info,seed,state,shots,a_seen,created) VALUES(?1,?2,?3,?4,?5,'wait','[]',?6,?6)`)
+          .bind(code, id, name, info, seed, now).run();
+        if (!r.meta.changes) return out({ error: 'exists' }, 409);
+        return out({ ok: true });
+      }
+
+      const d = await db.prepare(`SELECT * FROM duels WHERE code=?1`).bind(code).first();
+      if (!d) return out({ error: 'nf' }, 404);
+      const me = d.a_id === id ? 'a' : d.b_id === id ? 'b' : null;
+
+      if (path === '/live/join') {
+        if (me === 'a') return out(view(d, 'a', now));
+        if (me === 'b') return out(view(d, 'b', now));
+        // вызов ждёт, а его автор был на связи последние 2 минуты (пока он отправлял ссылку, игра могла быть свёрнута)
+        if (d.state !== 'wait' || now - d.a_seen > 120) return out({ error: 'gone' }, 410);
+        const r = await db.prepare(`UPDATE duels SET b_id=?2,b_name=?3,b_info=?4,state='play',b_seen=?5 WHERE code=?1 AND state='wait'`)
+          .bind(code, id, name, info, now).run();
+        if (!r.meta.changes) return out({ error: 'gone' }, 410);
+        return out(view(await db.prepare(`SELECT * FROM duels WHERE code=?1`).bind(code).first(), 'b', now));
+      }
+
+      if (!me) return out({ error: 'not yours' }, 403);
+      const seenCol = me === 'a' ? 'a_seen' : 'b_seen';
+
+      if (path === '/live/poll') {
+        // отметку «на связи» пишем не чаще раза в 4 с — экономим записи в базу
+        if (now - (d[seenCol] || 0) >= 4) { await db.prepare(`UPDATE duels SET ${seenCol}=?2 WHERE code=?1`).bind(code, now).run(); d[seenCol] = now; }
+        return out(view(d, me, now));
+      }
+
+      if (path === '/live/shot') {
+        if (d.state !== 'play') return out({ error: 'state' }, 409);
+        const shots = JSON.parse(d.shots || '[]'), i = parseInt(body.i, 10), o = parseInt(body.o, 10);
+        if (i !== shots.length) return out(view(d, me, now)); // уже записан (повторная отправка) или не по порядку
+        if ((i % 2 === 0) !== (me === 'a') || !(o >= -2 && o <= 4)) return out({ error: 'turn' }, 409);
+        shots.push(o);
+        await db.prepare(`UPDATE duels SET shots=?2, ${seenCol}=?3 WHERE code=?1 AND shots=?4`).bind(code, JSON.stringify(shots), now, d.shots).run();
+        d.shots = JSON.stringify(shots); d[seenCol] = now;
+        return out(view(d, me, now));
+      }
+
+      if (path === '/live/end') {
+        // бой окончен (или отменён ожидающим) — дальше вызов не открыть
+        const res = ['win', 'lose', 'draw', 'left', 'cancel'].includes(body.res) ? body.res : 'end';
+        await db.prepare(`UPDATE duels SET state='done', res=COALESCE(res,?2) WHERE code=?1`).bind(code, me + ':' + res).run();
+        return out({ ok: true });
+      }
+    }
+
     return out({ error: 'not found' }, 404);
   },
 };
+
+/* что известно игроку о поединке: соперник, броски, на связи ли соперник */
+function view(d, me, now) {
+  const other = me === 'a' ? 'b' : 'a';
+  return {
+    ok: true, me, state: d.state, seed: d.seed, res: d.res || null, shots: JSON.parse(d.shots || '[]'),
+    opp: d[other + '_id'] ? { n: d[other + '_name'], info: JSON.parse(d[other + '_info'] || '{}') } : null,
+    gone: d.state === 'play' && now - (d[other + '_seen'] || 0) > 30,
+  };
+}
+
+/* ёлка игрока для боя: 5 игрушек, этап, герой, скин — проверяем формат, чтобы не хранить мусор */
+function cleanInfo(x) {
+  x = x && typeof x === 'object' ? x : {};
+  const ids = (Array.isArray(x.ids) ? x.ids : []).slice(0, 5).map(s => String(s).replace(/[^a-z0-9]/g, '').slice(0, 8));
+  return { ids, st: Math.max(0, Math.min(4, parseInt(x.st, 10) || 0)), hero: x.hero === 'f' ? 'f' : 'm', skin: x.skin === 'ice' ? 'ice' : '' };
+}
 
 /* что игра получает о себе: сколько друзей засчитано и кто они */
 async function me(db, id) {

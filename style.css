@@ -283,3 +283,4 @@ img{-webkit-touch-callout:none;-webkit-user-drag:none}
 @keyframes hlp{50%{outline-color:rgba(255,224,138,.2);outline-offset:6px}}
 @media(prefers-reduced-motion:reduce){.tk-in,.hl{animation:none}}
 .shr{display:flex;gap:8px;margin:0 0 10px}.shr .btn{flex:1;font-size:15px;padding:8px 6px}
+.waitbox{text-align:center;padding:8px 0}.waitbox .shr{margin-top:14px}.wspin{font-size:44px;display:inline-block;animation:wspin 2.4s linear infinite}@keyframes wspin{to{transform:rotate(360deg)}}

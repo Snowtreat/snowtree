@@ -35,7 +35,7 @@ const CLOUD=(()=>{
 /* ===== Сервер (папка server/, Cloudflare Worker) =====
    Через него засчитываются приглашённые друзья. Пустой API — сервер не подключён, игра работает как раньше.
    Сервер сам проверяет подпись Telegram (initData), поэтому подделать чужой id нельзя. */
-const API='https://snowglobe.khaymykv.workers.dev';
+const API=window.SNOW_API||'https://snowglobe.khaymykv.workers.dev'; // SNOW_API — только для проверки на компьютере
 function api(path,data){if(!API||!TG||!TG.initData)return Promise.resolve(null);
  return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({},data,{initData:TG.initData}))}).then(r=>r.ok?r.json():null).catch(()=>null)}
 /* переводим готовую разметку страницы на выбранный язык (lang.js) */
@@ -127,13 +127,40 @@ const BOT='snowtree_game_bot';
 const LINK_TXT={r:'Наряжай со мной новогоднюю ёлку в «Снежном шаре»! 🎄',d:'Вызываю тебя на снежную дуэль в «Снежном шаре»! ❄️ Сможешь сбить мои игрушки?'};
 const gameLink=k=>`https://t.me/${BOT}?startapp=${k}${TG_USER&&TG_USER.id||0}`;
 /* «Отправить другу»: в Telegram открывает выбор контактов/чатов; в браузере просто копирует ссылку */
-function shareLink(k){const link=gameLink(k),text=tl(LINK_TXT[k]);
+/* k: r — в игру, d — на дуэль (с сервером — настоящий бой вживую, см. challenge), w — ещё раз ту же ссылку из окна ожидания */
+function shareLink(k){if(k==='w'&&WAIT)return shareURL(WAIT.link,tl(LINK_TXT.d));if(k==='d'&&liveOK())return challenge('share');shareURL(gameLink(k),tl(LINK_TXT[k]))}
+function copyLink(k){if(k==='w'&&WAIT)return copyURL(WAIT.link);if(k==='d'&&liveOK())return challenge('copy');copyURL(gameLink(k))}
+function shareURL(link,text){
  if(TG&&TG.openTelegramLink){try{TG.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent(text));return}catch(e){}}
- copyLink(k)}
+ copyURL(link)}
 /* «Скопировать ссылку»: новый способ (clipboard), а если телефон его не даёт — старый через скрытое поле */
-function copyLink(k){const link=gameLink(k),ok=()=>toast(tl('Ссылка скопирована — отправь её другу'));
+function copyURL(link){const ok=()=>toast(tl('Ссылка скопирована — отправь её другу'));
  const old=()=>{try{const t=document.createElement('textarea');t.value=link;t.setAttribute('readonly','');t.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(t);t.select();t.setSelectionRange(0,link.length);const r=document.execCommand('copy');t.remove();r?ok():toast(link)}catch(e){toast(link)}};
  try{navigator.clipboard.writeText(link).then(ok,old)}catch(e){old()}}
+
+/* ===== Дуэль с другом вживую (сервер, запросы /live/…) =====
+   Я жму «Отправить другу» в Дуэли → создаётся вызов с кодом, ссылка t.me/<бот>?startapp=c<код>-<мой id>,
+   я жду в окне «Ждём друга…». Друг открывает ссылку → бой. Броски по очереди: первым бросает пригласивший.
+   Каждый сам решает, попал ли его снежок, и отправляет итог (номер сбитой игрушки / -1 промах / -2 не успел);
+   игра соперника повторяет этот бросок с тем же итогом. Ветер и сугроб одинаковые — из общего seed. */
+const liveOK=()=>!!(API&&TG&&TG.initData);
+const myIds=()=>{const a=S.tree.filter(Boolean).slice(0,5).map(o=>o.id);while(a.length<5)a.push('bas'+(a.length+1));return a};
+const myInfo=()=>({ids:myIds(),st:Math.max(2,S.stage),hero:S.hero||'m',skin:skinOn()?'ice':''});
+const rng=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}; // одинаковые «случайные» числа у обоих
+let WAIT=null; // ждём друга: {code,link,ok,timer}
+function challenge(how){stopWait(true);
+ const code=(Math.random().toString(36).slice(2)+'00000000').slice(0,8),link=`https://t.me/${BOT}?startapp=c${code}-${TG_USER&&TG_USER.id||0}`;
+ WAIT={code,link,ok:null};
+ api('/live/new',{code,info:myInfo()}).then(r=>{if(!WAIT||WAIT.code!==code)return;WAIT.ok=!!(r&&r.ok);if(!WAIT.ok){toast(tl('Сервер не отвечает, попробуй позже'));stopWait(false);close()}});
+ how==='copy'?copyURL(link):shareURL(link,tl(LINK_TXT.d));
+ openSheet('wait');WAIT.timer=setInterval(waitPoll,1500)}
+function waitPoll(){const w=WAIT;if(!w)return;if(cur!=='wait'||!sheet.classList.contains('on'))return stopWait(true);if(w.busy||!w.ok)return;w.busy=true;
+ api('/live/poll',{code:w.code}).then(r=>{w.busy=false;if(WAIT!==w)return;if(r&&r.ok&&r.state==='play'&&r.opp){clearInterval(w.timer);WAIT=null;sfx('bell');startFight(r,w.code)}})}
+function stopWait(cancel){const w=WAIT;if(!w)return;clearInterval(w.timer);WAIT=null;if(cancel&&w.ok!==false)api('/live/end',{code:w.code,res:'cancel'})}
+/* друг открыл мою ссылку-вызов */
+function joinLive(code){api('/live/join',{code,info:myInfo()}).then(r=>{
+ if(r&&r.ok&&r.state==='play'&&r.me==='b'&&r.opp)return startFight(r,code);
+ toast(r&&r.ok&&r.me==='a'?tl('Это твой вызов — отправь ссылку другу'):tl('Этот вызов уже закончился. Позови друга сам в окне «Дуэль»'))})}
 const shareBtns=k=>`<div class="shr"><button class="btn gold" data-share="${k}">📨 ${tl('Отправить другу')}</button><button class="btn ghost" data-copy="${k}">🔗 ${tl('Скопировать ссылку')}</button></div>`;
 /* ответ сервера: сколько друзей засчитано и кто они. Число приглашённых только растёт */
 let FRIENDS=null;
@@ -173,7 +200,8 @@ if(S.chestAt>Date.now()+CHEST_MS)S.chestAt=Date.now()+CHEST_MS; /* таймер 
 if(!S.hung)S.hung=[...new Set([...S.inv,...S.tree].filter(o=>o&&o.g).map(o=>o.id))];
 /* пришёл по ссылке друга — запоминаем, кто пригласил (только новичку и не себя самого) */
 const START=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param||''; // что пришло в ссылке ?startapp=
-{const sp=START,m=/^[rd](\d+)$/.exec(sp);if(m&&m[1]!=='0'&&!S.ref&&!S.hero&&!(TG_USER&&String(TG_USER.id)===m[1]))S.ref=m[1]}
+const LIVE_IN=/^c([a-z0-9]{6,12})(?:-(\d+))?$/.exec(START); // ссылка-вызов на дуэль вживую
+{const m=/^[rd](\d+)$/.exec(START),rid=m?m[1]:LIVE_IN&&LIVE_IN[2];if(rid&&rid!=='0'&&!S.ref&&!S.hero&&!(TG_USER&&String(TG_USER.id)===rid))S.ref=rid}
 const save=()=>{S.ts=Date.now();const j=JSON.stringify(S);try{localStorage.setItem(KEY,j)}catch(e){}CLOUD.push(j)};
 const $=id=>document.getElementById(id);
 
@@ -318,7 +346,7 @@ $('globe').addEventListener('click',e=>{if(noClick||e.target.closest('.o'))retur
 
 /* окна разделов */
 const sheet=$('sheet');let cur='';
-const T={advent:tl('Адвент-календарь'),tree:tl('Мои игрушки'),shop:tl('Магазин'),duel:tl('Дуэль 1 на 1'),col:tl('Коллекции'),friends:tl('Друзья'),tour:tl('Турнир'),daily:tl('Награды'),lang:tl('Язык')};
+const T={wait:tl('Дуэль с другом'),advent:tl('Адвент-календарь'),tree:tl('Мои игрушки'),shop:tl('Магазин'),duel:tl('Дуэль 1 на 1'),col:tl('Коллекции'),friends:tl('Друзья'),tour:tl('Турнир'),daily:tl('Награды'),lang:tl('Язык')};
 function openSheet(k){cur=k;sheet.classList.add('on');sheet.querySelector('.panel').classList.toggle('half',k==='shop');$('sTitle').textContent=T[k];$('sBody').innerHTML=VIEWS[k]()}
 function close(){sheet.classList.remove('on');cur=''}
 $('sClose').onclick=close;sheet.addEventListener('click',e=>{if(e.target===sheet)close()});
@@ -386,7 +414,7 @@ const VIEWS={
   return `<div class="vs"><div>${mini(S.stage,1)}<b>${tl('Ты')}</b><small>${STAGES[S.stage].n}</small></div><em>VS</em><div>${mini(opp.st)}<b>${opp.n}</b><small>${STAGES[opp.st].n}</small></div></div>
   <button class="btn gold" style="width:100%;min-height:52px;font-size:19px" data-fight>${tl('В бой!')}</button>
   <h3 class="gsec">${tl('Позвать друга в бой')}</h3>${shareBtns('d')}
-  <p class="note" style="margin-top:8px">${tl('Сбей снежками все игрушки с ёлки соперника. Пока соперник — бот, онлайн-бой с друзьями сделаем позже.')}</p>
+  <p class="note" style="margin-top:8px">${tl('Сбей снежками все игрушки с ёлки соперника. «В бой!» — против бота, а друга позови ниже: бой будет вживую, броски по очереди.')}</p>
   <p class="note">${tl('Боёв с полной наградой сегодня: {0} из {1}',Math.max(0,DUEL_FULL-S.q.played),DUEL_FULL)}</p>
   <h3 class="gsec">${tl('Задания дня')}</h3><div class="list">${QUESTS.map(q=>{const v=Math.min(S.q[q.k],q.t),done=v>=q.t,got=S.q.cl.includes(q.id);
    return `<div class="quest${done?' done':''}"><div><b>${q.n}</b><small>${tl('{0} из {1} · награда: {2}',v,q.t,q.rn)}</small><div class="qbar"><i style="width:${v/q.t*100}%"></i></div></div>${got?'<b style="color:#7dffb0">✓</b>':done?`<button class="btn gold" data-qclaim="${q.id}">${tl('Забрать')}</button>`:''}</div>`}).join('')}</div>`},
@@ -401,6 +429,7 @@ const VIEWS={
   <div class="item"><div><b>${tl('Утреннее сияние ×2')}</b><small>${left?tl('Ещё {0} из 3 побед сегодня дают двойное Сияние',left):tl('На сегодня бонус использован, завтра снова')}</small></div></div></div>`},
  col:()=>{const have=owned();return `<p class="note">${tl('Собери все 5 игрушек коллекции: +20 кристаллов и +80 Сияния.')}</p>`+COLS.map(c=>{const it=CAT.filter(o=>o.col===c.id),n=it.filter(o=>have.has(o.id)).length;
   return `<div class="col${c.r===3?' legcol':''}"><h3>${c.n}<span>${S.colDone.includes(c.id)?tl('собрана ✓'):tl('{0} из 5',n)}</span></h3>${c.r===3?`<p class="note">${tl('Легендарная коллекция — только в магазине, вкладка «Премиум».')}</p>`:''}<div class="grid">${it.map(o=>`<div class="orn r${o.r} ${have.has(o.id)?'':'off'}">${icon(o)}<span>${o.s}</span></div>`).join('')}</div></div>`}).join('')},
+ wait:()=>`<div class="waitbox"><div class="wspin">❄️</div><p><b>${tl('Ждём друга…')}</b></p><p class="note">${tl('Как только друг откроет ссылку, начнётся бой. Не закрывай это окно.')}</p>${shareBtns('w')}</div>`,
  friends:()=>{const gave=S.giftDay===today();
   /* подарки друзьям заработают вместе с сервером — пока только в тест-режиме */
   return `${DEBUG?`<div class="item"><div><b>${tl('Подарок другу')}</b><small>${tl('Раз в день можно повесить игрушку на ёлку друга.')}</small></div><button class="btn gold" data-gift ${gave?'disabled':''}>${tl(gave?'Завтра':'Подарить')}</button></div>
@@ -480,7 +509,8 @@ function tkEnd(silent){if(!tk)return;clearInterval(tk.timer);document.querySelec
 $('tkNext').onclick=e=>{e.stopPropagation();tkNext()};$('tkSkip').onclick=e=>{e.stopPropagation();tkEnd()};document.querySelector('.tk-b').onclick=()=>tkNext();
 function startTut(){S.tut=0;save();talk(TUT.map((s,i)=>({text:i?tl(s.t):tl(s.t,heroName()),el:s.el})),()=>{S.tut=1;save();if(loginState().ready)setTimeout(()=>openSheet('daily'),300)})}
 document.querySelectorAll('[data-hero]').forEach(b=>b.onclick=()=>{const first=!S.hero;S.hero=b.dataset.hero;save();$('heroPick').classList.remove('on');showAva();
- if(first)setTimeout(startTut,500);else toast(tl(S.hero==='m'?'Добро пожаловать, Добрый странник!':'Добро пожаловать, Снежная хозяюшка!'))});
+ if(first&&LIVE_IN){S.tut=0;save();setTimeout(()=>joinLive(LIVE_IN[1]),400)} // пришёл на дуэль — сначала бой, обучение покажем при следующем входе
+ else if(first)setTimeout(startTut,500);else toast(tl(S.hero==='m'?'Добро пожаловать, Добрый странник!':'Добро пожаловать, Снежная хозяюшка!'))});
 $('ava').onclick=()=>$('heroPick').classList.add('on');
 if(!S.hero)$('heroPick').classList.add('on');showAva();
 function steam(){if(reduce||!S.hero||document.hidden)return;const m=$('mouth');for(let i=0;i<3;i++)setTimeout(()=>{const p=document.createElement('i');p.className='steam';p.style.setProperty('--sx',((Math.random()-.3)*3).toFixed(1)+'cqw');m.appendChild(p);setTimeout(()=>p.remove(),2500)},i*220)}
@@ -499,19 +529,27 @@ const OPT=[[.5,.3],[.37,.52],[.63,.5],[.3,.74],[.7,.72]];
 const IMG={};function img(src){if(!IMG[src]){const i=new Image();i.src=src;IMG[src]=i}return IMG[src]}
 let F=null;['fight-sky','fight-ground','drift1','drift2','drift4','snowball','splash1','splash2','splash3','splash4'].forEach(n=>img(`img/${n}.webp`));if(DEBUG){window.dbgF=()=>F;window.dbgS=()=>S;window.dbgD=DRIFTS}
 function newOpp(){const ns=tl('Маша|Дима|Аня|Костя|Лиза').split('|');return {n:ns[Math.floor(Math.random()*ns.length)],st:2+Math.floor(Math.random()*3)}}
-function startFight(){close();musicScene('fight');qDay();if(!opp)opp=newOpp();const a=$('arena');a.classList.add('on');$('aRes').classList.remove('on');
+/* L — данные боя с другом вживую от сервера (иначе бой с ботом), code — код вызова */
+function startFight(L,code){close();musicScene('fight');qDay();
+ if(L){const i=L.opp.info||{},ids=(Array.isArray(i.ids)?i.ids:[]).slice(0,5).map(x=>byId[x]?x:'bas1');while(ids.length<5)ids.push('bas1');
+  opp={n:String(L.opp.n||tl('Друг')).slice(0,40),st:Math.max(0,Math.min(4,i.st|0)),ids,hero:i.hero==='f'?'f':'m',skin:i.skin==='ice'}}
+ else if(!opp)opp=newOpp();
+ const R=L?rng(L.seed):Math.random; // у обоих друзей одинаковые сугроб и ветер
+ const a=$('arena');a.classList.add('on');$('aRes').classList.remove('on');
  const cv=$('ac'),W=400,cw=innerWidth,ch=innerHeight,sc=Math.min(cw/W,ch/560),H=ch/sc,ox=(cw-W*sc)/2,dpr=devicePixelRatio||1;cv.width=cw*dpr;cv.height=ch*dpr;
  const pst=Math.max(2,S.stage),bst=opp.st,G=H*.68,th=Math.min(175,H*.32);
- const pIds=S.tree.filter(Boolean).slice(0,5).map(o=>o.id);while(pIds.length<5)pIds.push('bas'+(pIds.length+1));
- const mk=(st,cx,ids,me)=>{const sk=me&&skinOn(),im=img(sk?SKIN.img:`img/tree-${st+1}-top.webp`),A=sk?SKIN.gar:GAR[st+1];const tw=th*(A.w/A.h);return {im,cx,tw,orn:OPT.map(([fx,fy],i)=>({id:ids[i],x:cx-tw/2+fx*tw,y:G-th+fy*th,r:12,fall:0,vy:0}))}};
+ const pIds=myIds();
+ const mk=(st,cx,ids,me,osk)=>{const sk=me?skinOn():osk,im=img(sk?SKIN.img:`img/tree-${st+1}-top.webp`),A=sk?SKIN.gar:GAR[st+1];const tw=th*(A.w/A.h);return {im,cx,tw,orn:OPT.map(([fx,fy],i)=>({id:ids[i],x:cx-tw/2+fx*tw,y:G-th+fy*th,r:12,fall:0,vy:0}))}};
  F={W,H,G,sc,ox,dpr,L:-ox/sc,R:W+ox/sc,th,g:430,wind:0,round:1,max:6,turn:'p',ball:null,parts:[],drag:null,timer:10,hitsP:0,hitsB:0,over:false,wait:false,
-  P:mk(pst,62,pIds,1),B:mk(bst,338,OPT.map(()=>roll())),wall:(()=>{const ks=Object.keys(DRIFTS),k=ks[Math.floor(Math.random()*ks.length)],d=DRIFTS[k],dw=Math.min(165,118*d.a),dh=dw/d.a;return {k,x:200,dw,dh,d,hw:dw/2}})(),fx:[],
-  heroP:img(`img/hero-${S.hero||'m'}.webp`),heroB:img(`img/hero-${S.hero==='f'?'m':'f'}.webp`),lp:{x:108,y:G-56},lb:{x:292,y:G-56},
+  P:mk(pst,62,pIds,1),B:mk(bst,338,L?opp.ids:OPT.map(()=>roll()),0,L&&opp.skin),wall:(()=>{const ks=Object.keys(DRIFTS),k=ks[Math.floor(R()*ks.length)],d=DRIFTS[k],dw=Math.min(165,118*d.a),dh=dw/d.a;return {k,x:200,dw,dh,d,hw:dw/2}})(),fx:[],
+  winds:L?Array.from({length:6},()=>Math.round((R()*2-1)*70)):null,
+  heroP:img(`img/hero-${S.hero||'m'}.webp`),heroB:img(`img/hero-${L?opp.hero:S.hero==='f'?'m':'f'}.webp`),lp:{x:108,y:G-56},lb:{x:292,y:G-56},
   stars:Array.from({length:40},()=>[-ox/sc+Math.random()*(W+2*ox/sc),Math.random()*G*.6,Math.random()*1.4+.3])};
- newWind();hud();$('aHint').style.opacity=1;F.last=performance.now();requestAnimationFrame(loop)}
-function newWind(){F.wind=Math.round((Math.random()*2-1)*70);const w=F.wind,n=Math.round(Math.abs(w)/23);$('aWind').textContent=(n?tl('Ветер {0} {1}',w<0?'←':'→',n):tl('Безветрие'))+tl(' · раунд {0}/{1}',Math.min(F.round,F.max),F.max)}
+ if(L){F.live={code,me:L.me,n:0,first:L.me==='a'?'p':'b',shots:[],busy:false};F.turn=F.live.first;F.live.timer=setInterval(livePoll,800)}
+ newWind();hud();$('aHint').style.opacity=F.turn==='p'?1:0;F.last=performance.now();requestAnimationFrame(loop)}
+function newWind(){F.wind=F.winds?F.winds[F.round-1]||0:Math.round((Math.random()*2-1)*70);const w=F.wind,n=Math.round(Math.abs(w)/23);$('aWind').textContent=(n?tl('Ветер {0} {1}',w<0?'←':'→',n):tl('Безветрие'))+tl(' · раунд {0}/{1}',Math.min(F.round,F.max),F.max)}
 function hud(){const o=(T,lbl)=>`<span>${lbl}</span><span class="orbs">${T.orn.map(x=>`<img src="img/orn-${x.id}.webp" class="${x.fall?'lost':''}" alt="">`).join('')}</span>`;
- $('hudP').innerHTML=o(F.P,tl('Ты'));$('hudB').innerHTML=o(F.B,opp.n);
+ $('hudP').innerHTML=o(F.P,tl('Ты'));$('hudB').innerHTML=o(F.B,esc(opp.n));
  $('aTurn').textContent=F.over?tl('Бой окончен'):F.turn==='p'?tl('Твой ход · {0}',Math.ceil(F.timer)):tl('Ход соперника')}
 function toW(e){const r=$('ac').getBoundingClientRect();return {x:(e.clientX-r.left-F.ox)/F.sc,y:(e.clientY-r.top)/F.sc}}
 $('ac').addEventListener('pointerdown',e=>{if(!F||F.over||F.turn!=='p'||F.ball||F.wait)return;$('ac').setPointerCapture(e.pointerId);F.drag={s:toW(e),c:toW(e)};$('aHint').style.opacity=0});
@@ -520,22 +558,46 @@ $('ac').addEventListener('pointerup',e=>{if(!F||!F.drag)return;const d=F.drag;F.
 $('ac').addEventListener('pointercancel',()=>{if(F)F.drag=null});
 function aimV(d){let vx=(d.s.x-d.c.x)*3.4,vy=(d.s.y-d.c.y)*3.4;const m=Math.hypot(vx,vy),mx=560;if(m>mx){vx*=mx/m;vy*=mx/m}return {x:vx,y:vy}}
 function throwBall(who,vx,vy){sfx('whoosh');const l=who==='p'?F.lp:F.lb;F.ball={x:l.x,y:l.y-10,vx,vy,who,tr:[]}}
+/* скорость броска, чтобы снежок от соперника прилетел в точку (tx,ty) — с учётом ветра и в обход сугроба */
+function aimAt(tx,ty){const x0=F.lb.x,y0=F.lb.y-10,sol=T=>[(tx-x0-.5*F.wind*T*T)/T,(ty-y0-.5*F.g*T*T)/T],clear=T=>{const [ux,uy]=sol(T);for(let q=0;q<T;q+=.01){const x=x0+ux*q+.5*F.wind*q*q,y=y0+uy*q+.5*F.g*q*q;if(y>wallTop(x))return false}return true};let T=1.1;const cand=[];for(let q=.9;q<=2.2;q+=.05)if(clear(q))cand.push(q);if(cand.length)T=cand[Math.floor(Math.random()*Math.min(4,cand.length))];return sol(T)}
 function botTurn(){if(F.over)return;const live=F.P.orn.filter(o=>!o.fall);if(!live.length)return;const t=live[Math.floor(Math.random()*live.length)];
- const miss=Math.random()<.42,over=Math.random()<.5,tx=miss?(over?F.P.cx+(Math.random()*2-1)*20:F.P.cx+F.P.tw*.62+Math.random()*8):t.x,ty=miss?(over?F.G-F.th-12-Math.random()*25:F.G-2):t.y;const x0=F.lb.x,y0=F.lb.y-10,sol=T=>[(tx-x0-.5*F.wind*T*T)/T,(ty-y0-.5*F.g*T*T)/T],clear=T=>{const [ux,uy]=sol(T);for(let q=0;q<T;q+=.01){const x=x0+ux*q+.5*F.wind*q*q,y=y0+uy*q+.5*F.g*q*q;if(y>wallTop(x))return false}return true};let T=1.1;const cand=[];for(let q=.9;q<=2.2;q+=.05)if(clear(q))cand.push(q);if(cand.length)T=cand[Math.floor(Math.random()*Math.min(4,cand.length))];let [vx,vy]=sol(T);const err=.06;vx*=1+(Math.random()*2-1)*err;vy*=1+(Math.random()*2-1)*err;
+ const miss=Math.random()<.42,over=Math.random()<.5,tx=miss?(over?F.P.cx+(Math.random()*2-1)*20:F.P.cx+F.P.tw*.62+Math.random()*8):t.x,ty=miss?(over?F.G-F.th-12-Math.random()*25:F.G-2):t.y;let [vx,vy]=aimAt(tx,ty);const err=.06;vx*=1+(Math.random()*2-1)*err;vy*=1+(Math.random()*2-1)*err;
  const f=F;setTimeout(()=>{if(F===f&&!F.over)throwBall('b',vx,vy)},800)}
+/* --- бой с другом: опрос сервера, повтор бросков друга, отправка своих --- */
+function livePoll(){const f=F,L=f&&f.live;if(!L||f.over){if(L)clearInterval(L.timer);return}if(L.busy)return;L.busy=true;
+ api('/live/poll',{code:L.code}).then(r=>{L.busy=false;if(F!==f||f.over||!r||!r.ok)return;L.shots=Array.isArray(r.shots)?r.shots:[];
+  const other=L.me==='a'?'b':'a';if(r.gone||r.res===other+':left'){if(L.n>=L.shots.length)return oppLeft()}
+  applyOpp()})}
+function applyOpp(){const L=F&&F.live;if(!L||F.over||F.turn!=='b'||F.ball||F.wait)return;const n=L.n;if(n>=L.shots.length)return;
+ L.n++;if((n%2===0)===(L.me==='a'))return applyOpp(); // это мой бросок — он уже учтён
+ const o=L.shots[n]|0;F.wait=true;const f=F;setTimeout(()=>{if(F!==f||f.over)return;F.wait=false;oppShot(o)},500)}
+function oppShot(o){if(o===-2){toast(tl('У соперника вышло время'));return endShot()}
+ const t=o>=0?F.P.orn[o]:null;let tx,ty;if(t&&!t.fall){tx=t.x;ty=t.y}else{o=-1;const over=Math.random()<.5;tx=over?F.P.cx+(Math.random()*2-1)*20:F.P.cx+F.P.tw*.62+Math.random()*8;ty=over?F.G-F.th-12-Math.random()*25:F.G-2}
+ const [vx,vy]=aimAt(tx,ty);throwBall('b',vx,vy);F.ball.force=o}
+function sendShot(code,i,o,tries=0){api('/live/shot',{code,i,o}).then(r=>{if(!r&&tries<8)setTimeout(()=>sendShot(code,i,o,tries+1),700)})}
+function oppLeft(){if(!F||F.over)return;toast(tl('Соперник вышел из боя'));finish(F.live.n>0||F.hitsP>0?'win':'none')}
 function splat(x,y,col='#fff'){sfx('splat');F.fx.push({x,y,t:0});for(let i=0;i<6;i++)F.parts.push({x,y,vx:(Math.random()-.5)*160,vy:-Math.random()*160,l:.6+Math.random()*.4,c:col})}
-function endShot(){F.ball=null;F.wait=true;hud();const f=F;setTimeout(()=>{if(F!==f||F.over)return;F.wait=false;
- const pl=F.P.orn.filter(o=>!o.fall).length,bl=F.B.orn.filter(o=>!o.fall).length;
- if(F.turn==='p'){if(!pl)return finish('lose');if(!bl)toast(tl('Все игрушки сбиты! У соперника последний бросок…'));F.turn='b';hud();botTurn()}else{if(!bl&&!pl)return finish('draw');if(!bl)return finish('win');if(!pl)return finish('lose');F.round++;if(F.round>F.max)return finish(pl>bl?'win':pl<bl?'lose':'draw');F.turn='p';F.timer=10;newWind();hud();sfx('bell')}},650)}
+/* бросок закончился. o — итог моего броска для друга: номер сбитой игрушки, -1 промах, -2 не успел.
+   Раунд: сначала бросает first (с ботом и у пригласившего — я), потом второй; итог проверяем в конце раунда */
+function endShot(o){const who=F.turn;F.ball=null;F.wait=true;hud();
+ if(F.live&&who==='p')sendShot(F.live.code,F.live.n++,o===undefined?-1:o);
+ const f=F;setTimeout(()=>{if(F!==f||F.over)return;F.wait=false;
+ const pl=F.P.orn.filter(o=>!o.fall).length,bl=F.B.orn.filter(o=>!o.fall).length,first=F.live?F.live.first:'p';
+ if(who===first){if(who==='p'&&!bl)toast(tl('Все игрушки сбиты! У соперника последний бросок…'));if(who==='b'&&!pl)toast(tl('Все твои игрушки сбиты! Последний бросок за тобой…'));
+  F.turn=who==='p'?'b':'p';F.timer=10;hud();if(F.turn==='b'){if(F.live)applyOpp();else botTurn()}else sfx('bell');return}
+ if(!bl&&!pl)return finish('draw');if(!bl)return finish('win');if(!pl)return finish('lose');F.round++;if(F.round>F.max)return finish(pl>bl?'win':pl<bl?'lose':'draw');
+ F.turn=first;F.timer=10;newWind();hud();if(F.turn==='p')sfx('bell');else if(F.live)applyOpp();else botTurn()},650)}
 function wallTop(x){const w=F.wall,u=(x-(w.x-w.dw/2))/w.dw;if(u<0||u>1)return 1e9;const i=u*40,i0=Math.floor(i),f=i-i0,p=w.d.p[i0]*(1-f)+(w.d.p[Math.min(40,i0+1)])*f;if(p<=0)return 1e9;return F.G+5-w.dh*(w.d.b+p)+3}
 function loop(now){if(!F||!$('arena').classList.contains('on'))return;const dt=Math.min(.033,(now-F.last)/1000);F.last=now;
- if(!F.over&&F.turn==='p'&&!F.ball&&!F.wait&&!F.drag){F.timer-=dt;if(F.timer<=0){F.timer=10;toast(tl('Время вышло — ход переходит'));endShot()}else if(Math.floor(F.timer*4)!==F._t){F._t=Math.floor(F.timer*4);hud();if(F.timer<3.2&&F._t%4===0)sfx('tick')}}
+ if(!F.over&&F.turn==='p'&&!F.ball&&!F.wait&&!F.drag){F.timer-=dt;if(F.timer<=0){F.timer=10;toast(tl('Время вышло — ход переходит'));endShot(-2)}else if(Math.floor(F.timer*4)!==F._t){F._t=Math.floor(F.timer*4);hud();if(F.timer<3.2&&F._t%4===0)sfx('tick')}}
  const b=F.ball;if(b){for(let s=0;s<2;s++){const h=dt/2;b.vx+=F.wind*h;b.vy+=F.g*h;b.x+=b.vx*h;b.y+=b.vy*h}b.tr.push([b.x,b.y]);if(b.tr.length>14)b.tr.shift();
   const T=b.who==='p'?F.B:F.P;let done=false;
-  for(const o of T.orn){if(!o.fall&&Math.hypot(b.x-o.x,b.y-o.y)<o.r+8){o.fall=1;o.vy=-60;sfx('chime');if(b.who==='p')F.hitsP++;else F.hitsB++;splat(b.x,b.y,'#ffe08a');done=true;break}}
+  /* снежок друга (force): летит с заранее известным итогом — сбивает только «свою» игрушку или ничего */
+  const knock=(o,k)=>{o.fall=1;o.vy=-60;sfx('chime');if(b.who==='p')F.hitsP++;else F.hitsB++;splat(b.x,b.y,'#ffe08a');b.hit=k;done=true};
+  for(let k=0;k<T.orn.length;k++){const o=T.orn[k];if(b.force!==undefined&&b.force!==k)continue;if(!o.fall&&Math.hypot(b.x-o.x,b.y-o.y)<o.r+8){knock(o,k);break}}
   if(!done&&b.y>wallTop(b.x)){splat(b.x,b.y);done=true}
   if(!done&&(b.y>F.G||b.x<F.L-40||b.x>F.R+40)){if(b.y>F.G)splat(b.x,F.G);done=true}
-  if(done)endShot()}
+  if(done){if(b.force>=0&&b.hit===undefined&&!T.orn[b.force].fall)knock(T.orn[b.force],b.force);endShot(b.who==='p'?(b.hit===undefined?-1:b.hit):undefined)}}
  for(const T of [F.P,F.B])for(const o of T.orn)if(o.fall===1){o.vy+=600*dt;o.y+=o.vy*dt;if(o.y>F.G+6){o.y=F.G+6;o.fall=2;sfx('clink')}}
  F.fx=F.fx.filter(f=>(f.t+=dt)<.42);
  F.parts=F.parts.filter(p=>(p.l-=dt)>0);for(const p of F.parts){p.vy+=400*dt;p.x+=p.vx*dt;p.y+=p.vy*dt}
@@ -556,15 +618,19 @@ function draw(){const c=$('ac').getContext('2d'),k=F.sc*F.dpr;c.setTransform(k,0
   if(sb.complete&&sb.naturalWidth){c.save();c.translate(b.x,b.y);c.rotate(b.x/9);c.drawImage(sb,-9,-9,18,18);c.restore()}else{c.fillStyle='#fff';c.beginPath();c.arc(b.x,b.y,8,0,7);c.fill()}}
  for(const f of F.fx){const fr=Math.min(3,Math.floor(f.t/.105)),im=img(`img/splash${4-fr}.webp`);if(!im.complete||!im.naturalWidth)continue;const hh2=[30,30,32,26][fr],ww2=hh2*im.width/im.height;c.globalAlpha=fr===3?Math.max(0,1-(f.t-.315)/.105):1;c.drawImage(im,f.x-ww2/2,f.y-hh2/2,ww2,hh2);c.globalAlpha=1}
  for(const p of F.parts){c.globalAlpha=Math.max(0,p.l);c.fillStyle=p.c;c.beginPath();c.arc(p.x,p.y,2.4,0,7);c.fill()}c.globalAlpha=1}
-function finish(res){F.over=true;api('/duel').then(fromServer);setTimeout(()=>sfx(res),250);hud();qDay();S.q.played++;S.q.hits+=F.hitsP;if(res==='win')S.q.wins++;
+function finish(res){F.over=true;
+ /* бой с другом: сообщаем серверу итог; «none» — друг ушёл до первого броска, боя не было, наград нет */
+ if(F.live){clearInterval(F.live.timer);if(res!=='none')api('/live/end',{code:F.live.code,res})}
+ if(res==='none'){hud();$('aRes').innerHTML=`<div class="box"><h3>${tl('Бой не состоялся')}</h3><p>${tl('Друг вышел до первого броска.')}</p><div class="two"><button class="btn ghost" id="aHome">${tl('На площадь')}</button></div></div>`;$('aRes').classList.add('on');$('aHome').onclick=quitFight;return}
+ api('/duel').then(fromServer);setTimeout(()=>sfx(res),250);hud();qDay();S.q.played++;S.q.hits+=F.hitsP;if(res==='win')S.q.wins++;
  /* награда: победа 40 монет / 10 Сияния (первые 3 победы дня ×2 Сияния), ничья 25/6, поражение 15/4.
     Первые DUEL_FULL боёв дня — полная награда, дальше в 4 раза меньше (чтобы нельзя было бесконечно фармить) */
  const w=res==='win',tired=S.q.played>DUEL_FULL,x2=w&&S.wins<3&&!tired;let c=w?40:res==='draw'?25:15,g=w?10:res==='draw'?6:4;if(x2)g*=2;if(tired){c=Math.round(c/4);g=Math.max(1,Math.round(g/4))}if(w)S.wins++;S.coins+=c;
  let drop='';if(!tired&&Math.random()<(w?.15:.05))drop=`<p>${tl('Выпала игрушка: <b>{0}</b>!',giveN(roll()))}</p>`;addGlow(g);render();
  $('aRes').innerHTML=`<div class="box"><h3>${tl(w?'Победа!':res==='draw'?'Ничья':'Поражение')}</h3><p>${tl('Сбито игрушек: {0} из 5',F.hitsP)}</p><p>${tl('+{0} монет · +{1} Сияния',c,g)}${x2?' (×2)':''}</p>${drop}${tired?`<p class="note">${tl('Сегодня награды за бои уменьшены. Полные вернутся завтра!')}</p>`:''}<div class="two"><button class="btn gold" id="aAgain">${tl('Ещё бой')}</button><button class="btn ghost" id="aHome">${tl('На площадь')}</button></div></div>`;
- $('aRes').classList.add('on');$('aAgain').onclick=()=>{opp=null;startFight()};$('aHome').onclick=quitFight}
-function quitFight(){musicScene('main');$('arena').classList.remove('on');F=null;opp=null;render()}
-$('aQuit').onclick=()=>{if(F&&!F.over)toast(tl('Бой прерван'));quitFight()};
+ $('aRes').classList.add('on');$('aAgain').onclick=F.live?()=>{quitFight();openSheet('duel')}:()=>{opp=null;startFight()};$('aHome').onclick=quitFight}
+function quitFight(){if(F&&F.live)clearInterval(F.live.timer);musicScene('main');$('arena').classList.remove('on');F=null;opp=null;render()}
+$('aQuit').onclick=()=>{if(F&&!F.over){toast(tl('Бой прерван'));if(F.live)api('/live/end',{code:F.live.code,res:'left'})}quitFight()};
 /* ===== ЗВУКИ (рисуются кодом, без файлов) ===== */
 const SND={ctx:null,master:null,mus:null,noise:null,mode:0,timer:null};
 try{SND.mode=+(localStorage.getItem('snowglobe-sound')||0)}catch(e){}
@@ -672,7 +738,8 @@ sndBtnPaint();if(DEBUG){window.dbgSND=SND;window.dbgPlay=()=>PLAY[0][0]+":"+PLAY
 render();renderGifts();spawnGifts();
 api('/hello',{ref:S.ref||null,stage:S.stage}).then(fromServer); // сервер: отметиться и узнать про друзей
 /* первый вход за день — сразу показываем награду за вход */
-if(S.hero&&S.tut===0)setTimeout(startTut,700); // обучение не досмотрели — продолжаем
+if(S.hero&&LIVE_IN)setTimeout(()=>joinLive(LIVE_IN[1]),700); // пришёл по ссылке-вызову — сразу в бой с другом
+else if(S.hero&&S.tut===0)setTimeout(startTut,700); // обучение не досмотрели — продолжаем
 /* пришёл по ссылке «вызов на дуэль» — сразу открываем окно Дуэли (бой с другом онлайн — после сервера) */
 else if(S.hero&&/^d\d+$/.test(START))setTimeout(()=>{openSheet('duel');toast(tl('Друг вызывает тебя на снежную дуэль!'))},700);
 else if(S.hero&&loginState().ready)setTimeout(()=>openSheet('daily'),700);

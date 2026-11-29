@@ -4,3 +4,5 @@
 CLAUDE.md
 # служебная папка wrangler
 server/.wrangler/
+server/.dev.vars
+.wrangler/
