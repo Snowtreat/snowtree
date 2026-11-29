@@ -13,9 +13,28 @@ if(TG){
 /* ТЕСТ-РЕЖИМ: открой игру с ?debug в адресе (запоминается; ?nodebug — выключить).
    Только в нём видны тестовые кнопки и команды window.dbg*. Обычные игроки их не видят. */
 const DEBUG=(()=>{try{const q=location.search;if(/[?&]nodebug/.test(q))localStorage.removeItem('snowglobe-debug');else if(/[?&]debug/.test(q))localStorage.setItem('snowglobe-debug','1');return localStorage.getItem('snowglobe-debug')==='1'}catch(e){return false}})();
+/* ===== Облачное сохранение Telegram =====
+   localStorage живёт только на одном устройстве. Внутри Telegram прогресс ещё и кладём
+   в CloudStorage (хранилище Telegram у каждого игрока, бесплатно, без своего сервера) —
+   так игра одинаковая на телефоне и компьютере. Одно значение ≤4096 символов, поэтому режем
+   на куски: sg_n — сколько кусков, sg_0, sg_1… — сами куски. Запись — не чаще раза в 1,5 с. */
+const CLOUD=(()=>{
+ let cs=null;try{if(TG&&TG.CloudStorage&&TG.isVersionAtLeast('6.9'))cs=TG.CloudStorage}catch(e){}
+ const PART=4000;let timer=null,pending=null,lastSent='';
+ const send=()=>{timer=null;if(!pending||pending===lastSent)return;const j=pending;
+  const parts=[];for(let i=0;i<j.length;i+=PART)parts.push(j.slice(i,i+PART));
+  let left=parts.length;
+  try{parts.forEach((p,i)=>cs.setItem('sg_'+i,p,err=>{if(!err&&--left===0)cs.setItem('sg_n',String(parts.length),e=>{if(!e)lastSent=j})}))}catch(e){}};
+ return{on:!!cs,
+  push(j){if(!cs)return;pending=j;if(!timer)timer=setTimeout(send,1500)},
+  flush(){if(cs&&timer){clearTimeout(timer);send()}},
+  load(cb){ // cb(строка сохранения из облака или null)
+   if(!cs)return cb(null);let done=false;const fin=v=>{if(!done){done=true;cb(v)}};setTimeout(()=>fin(null),5000);
+   try{cs.getItem('sg_n',(e,n)=>{n=+n;if(e||!n)return fin(null);const keys=[...Array(n)].map((_,i)=>'sg_'+i);
+    cs.getItems(keys,(e2,vals)=>{if(e2||!vals)return fin(null);const j=keys.map(k=>vals[k]||'').join('');try{JSON.parse(j);fin(j)}catch(_){fin(null)}})})}catch(e){fin(null)}}}})();
 /* переводим готовую разметку страницы на выбранный язык (lang.js) */
 trDom(document.body);document.title=tl('Снежный шар');document.getElementById('langCode').textContent=LANG.toUpperCase();
-{
+function bootGame(saved){ // saved — строка сохранения, выбранная при запуске (см. конец файла)
 const STAGES=[{n:tl('Росток'),s:3,u:tl('3 места для игрушек')},{n:tl('Маленькая ёлочка'),s:6,u:tl('+3 места и новый снежок для дуэлей')},{n:tl('Пушистая'),s:9,u:tl('гирлянды в магазине и сундук получше')},{n:tl('Большая'),s:13,u:tl('звезда-верхушка и новая арена')},{n:tl('Сказочная'),s:18,u:tl('свечение и золотая рамка')}];
 /* пороги Сияния для этапов ёлки. Обычный игрок получает ~250 Сияния в день, активный ~450
    (первые дни больше всего дают новые виды игрушек). Итог: полная ёлка за 3–4 дня, при активной игре — за 2 дня */
@@ -114,7 +133,7 @@ function loginHTML(){const st=loginState(),done=st.ready?st.day-1:st.day;
 const KEY='snowglobe-proto-v1',today=()=>new Date().toDateString();
 const GSLOT=[[39.5,59.6],[60.5,59.6],[50,59.8]];
 const fresh=()=>({gifts:[{s:0,t:0},{s:1,t:1}],giftAt:Date.now()+GIFT_MS,coins:120,crys:15,glow:0,stage:0,inv:[{u:1,id:'bas1',g:0},{u:2,id:'flk2',g:0},{u:3,id:'bas2',g:0}],tree:[],uid:3,chestAt:Date.now()+15000,day:today(),wins:0,giftDay:'',invites:0,colDone:[]});
-let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!S||typeof S!=='object'||!Array.isArray(S.tree))S=fresh();
+let S;try{S=JSON.parse(saved!=null?saved:localStorage.getItem(KEY))}catch(e){}if(!S||typeof S!=='object'||!Array.isArray(S.tree))S=fresh();
 /* старые сохранения: дополняем недостающие поля значениями по умолчанию и чиним испорченные числа */
 {const d=fresh();for(const k in d)if(S[k]===undefined||S[k]===null)S[k]=d[k];for(const k of ['coins','crys','glow','stage','uid','invites','wins'])if(!Number.isFinite(S[k]))S[k]=d[k];
  if(!Array.isArray(S.inv))S.inv=[];for(const o of [...S.inv,...S.tree])if(o&&OLD[o.id])o.id=OLD[o.id];S.tree=S.tree.filter(o=>o&&byId[o.id]);S.inv=S.inv.filter(o=>o&&byId[o.id]);S.stage=Math.max(0,Math.min(4,S.stage|0));
@@ -122,7 +141,7 @@ let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!S||typeof S!=='o
 /* S.hung — виды игрушек, за которые уже дали Сияние (для старых сохранений собираем из уже повешенных) */
 if(S.chestAt>Date.now()+CHEST_MS)S.chestAt=Date.now()+CHEST_MS; /* таймер из старой версии (4 часа) */
 if(!S.hung)S.hung=[...new Set([...S.inv,...S.tree].filter(o=>o&&o.g).map(o=>o.id))];
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const save=()=>{S.ts=Date.now();const j=JSON.stringify(S);try{localStorage.setItem(KEY,j)}catch(e){}CLOUD.push(j)};
 const $=id=>document.getElementById(id);
 
 const icon=o=>`<img src="img/orn-${o.id}.webp" alt="">`;
@@ -618,3 +637,21 @@ render();renderGifts();spawnGifts();
 if(S.hero&&S.tut===0)setTimeout(startTut,700); // обучение не досмотрели — продолжаем
 else if(S.hero&&loginState().ready)setTimeout(()=>openSheet('daily'),700);
 }
+
+/* ===== Запуск =====
+   В Telegram сначала смотрим облако: там и в памяти устройства может лежать по сохранению.
+   Берём более свежее (поле ts — время последнего сохранения; у старых его нет — тогда больше Сияния). */
+(function(){
+ const KEY='snowglobe-proto-v1';
+ const mark=j=>{try{const o=JSON.parse(j);return o&&typeof o==='object'?[o.ts||0,o.glow||0]:null}catch(e){return null}};
+ CLOUD.load(cj=>{
+  let lj=null;try{lj=localStorage.getItem(KEY)}catch(e){}
+  const c=cj&&mark(cj),l=lj&&mark(lj);let use=lj;
+  if(c&&(!l||c[0]>l[0]||(c[0]===l[0]&&c[1]>l[1]))){use=cj;try{localStorage.setItem(KEY,cj)}catch(e){}}
+  else if(l&&lj!==cj)CLOUD.push(lj); // в облаке старее (или пусто) — отправляем туда то, что на устройстве
+  bootGame(use);
+ });
+ /* свернули/закрыли игру — сразу дописываем облако, не дожидаясь паузы */
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)CLOUD.flush()});
+ window.addEventListener('pagehide',()=>CLOUD.flush());
+})();
