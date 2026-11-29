@@ -32,6 +32,12 @@ const CLOUD=(()=>{
    if(!cs)return cb(null);let done=false;const fin=v=>{if(!done){done=true;cb(v)}};setTimeout(()=>fin(null),5000);
    try{cs.getItem('sg_n',(e,n)=>{n=+n;if(e||!n)return fin(null);const keys=[...Array(n)].map((_,i)=>'sg_'+i);
     cs.getItems(keys,(e2,vals)=>{if(e2||!vals)return fin(null);const j=keys.map(k=>vals[k]||'').join('');try{JSON.parse(j);fin(j)}catch(_){fin(null)}})})}catch(e){fin(null)}}}})();
+/* ===== Сервер (папка server/, Cloudflare Worker) =====
+   Через него засчитываются приглашённые друзья. Пустой API — сервер не подключён, игра работает как раньше.
+   Сервер сам проверяет подпись Telegram (initData), поэтому подделать чужой id нельзя. */
+const API='';
+function api(path,data){if(!API||!TG||!TG.initData)return Promise.resolve(null);
+ return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({},data,{initData:TG.initData}))}).then(r=>r.ok?r.json():null).catch(()=>null)}
 /* переводим готовую разметку страницы на выбранный язык (lang.js) */
 trDom(document.body);document.title=tl('Снежный шар');document.getElementById('langCode').textContent=LANG.toUpperCase();
 function bootGame(saved){ // saved — строка сохранения, выбранная при запуске (см. конец файла)
@@ -129,6 +135,13 @@ function copyLink(k){const link=gameLink(k),ok=()=>toast(tl('Ссылка ско
  const old=()=>{try{const t=document.createElement('textarea');t.value=link;t.setAttribute('readonly','');t.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(t);t.select();t.setSelectionRange(0,link.length);const r=document.execCommand('copy');t.remove();r?ok():toast(link)}catch(e){toast(link)}};
  try{navigator.clipboard.writeText(link).then(ok,old)}catch(e){old()}}
 const shareBtns=k=>`<div class="shr"><button class="btn gold" data-share="${k}">📨 ${tl('Отправить другу')}</button><button class="btn ghost" data-copy="${k}">🔗 ${tl('Скопировать ссылку')}</button></div>`;
+/* ответ сервера: сколько друзей засчитано и кто они. Число приглашённых только растёт */
+let FRIENDS=null;
+function fromServer(r){if(!r||!r.ok)return;FRIENDS=Array.isArray(r.friends)?r.friends:[];
+ const n=r.invites|0;if(n>S.invites){const was=S.invites;S.invites=n;save();toast(tl(INV.some(x=>x.n>was&&x.n<=n)?'Друг приглашён! Забери награду':'Друг приглашён'))}
+ dots();if(cur==='friends'&&sheet.classList.contains('on'))$('sBody').innerHTML=VIEWS.friends()}
+const friendsHTML=()=>FRIENDS&&FRIENDS.length?`<h3 class="gsec">${tl('Твои друзья в игре')}</h3><div class="list">${FRIENDS.map(f=>`<div class="item"><div><b>${esc(f.n)}</b><small>${STAGES[f.st|0].n}</small></div><small class="invp">${f.ok?'✓':tl('ждём первую дуэль')}</small></div>`).join('')}</div>`:'';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const INV=[{n:1,cr:10,box:'ginger'},{n:2,cr:15,box:'candy'},{n:3,cr:20,chest:'gold'},{n:5,cr:30,chest:'magic'},{n:10,cr:50,chest:'ice'},{n:25,cr:100,chest:'ice'}];
 const invReady=()=>INV.filter(r=>S.invites>=r.n&&!(S.invGot||[]).includes(r.n));
 function invPrize(r){const C=r.box?ADV_BOX[r.box]:CHESTS.find(c=>c.id===r.chest);return {C,name:tl(C.n),img:r.box?`img/${C.img}.webp`:`img/chest-${C.id}.webp`,open:r.chest?`img/chest-${C.id}-open.webp`:null}}
@@ -394,6 +407,7 @@ const VIEWS={
   <div class="item" style="margin-top:8px"><div><b>${tl('Тест: подарок от друга')}</b><small>${tl('Так выглядит, когда подарок получаешь ты.')}</small></div><button class="btn ghost" data-getgift>${tl('Получить')}</button></div>`:''}
   <div class="col"><h3>${tl('За приглашения')}<span>${tl('приглашено: {0}',S.invites)}</span></h3></div><p class="note">${tl('Позови друзей в игру — за них крутые награды: кристаллы, подарки и сундуки!')}</p>${shareBtns('r')}<div class="list">${INV.map(r=>{const P=invPrize(r),got=(S.invGot||[]).includes(r.n),ready=S.invites>=r.n&&!got;
    return `<div class="item inv${ready?' ready':''}${got?' got':''}"><img class="invimg" src="${P.img}" alt=""><div><b>${r.n} ${tl(r.n===1?'друг':r.n<5?'друга':'друзей')}</b><small>${tl('{0} кристаллов + {1}',r.cr,P.name)}</small></div>${got?'<b style="color:#7dffb0">✓</b>':ready?`<button class="btn gold" data-invclaim="${r.n}">${tl('Забрать')}</button>`:`<small class="invp">${Math.min(S.invites,r.n)}/${r.n}</small>`}</div>`}).join('')}</div>
+  ${friendsHTML()}
   <p class="note">${tl('Друг засчитается только после своей первой дуэли.')}</p>${DEBUG?`<button class="btn ghost" style="width:100%" data-invite>${tl('Тест: +1 приглашённый друг')}</button>
   <button class="reset" data-reset>${tl(resetArm?'Точно? Нажми ещё раз':'Сбросить весь прогресс (тест)')}</button>`:''}`}
 };
@@ -542,7 +556,7 @@ function draw(){const c=$('ac').getContext('2d'),k=F.sc*F.dpr;c.setTransform(k,0
   if(sb.complete&&sb.naturalWidth){c.save();c.translate(b.x,b.y);c.rotate(b.x/9);c.drawImage(sb,-9,-9,18,18);c.restore()}else{c.fillStyle='#fff';c.beginPath();c.arc(b.x,b.y,8,0,7);c.fill()}}
  for(const f of F.fx){const fr=Math.min(3,Math.floor(f.t/.105)),im=img(`img/splash${4-fr}.webp`);if(!im.complete||!im.naturalWidth)continue;const hh2=[30,30,32,26][fr],ww2=hh2*im.width/im.height;c.globalAlpha=fr===3?Math.max(0,1-(f.t-.315)/.105):1;c.drawImage(im,f.x-ww2/2,f.y-hh2/2,ww2,hh2);c.globalAlpha=1}
  for(const p of F.parts){c.globalAlpha=Math.max(0,p.l);c.fillStyle=p.c;c.beginPath();c.arc(p.x,p.y,2.4,0,7);c.fill()}c.globalAlpha=1}
-function finish(res){F.over=true;setTimeout(()=>sfx(res),250);hud();qDay();S.q.played++;S.q.hits+=F.hitsP;if(res==='win')S.q.wins++;
+function finish(res){F.over=true;api('/duel').then(fromServer);setTimeout(()=>sfx(res),250);hud();qDay();S.q.played++;S.q.hits+=F.hitsP;if(res==='win')S.q.wins++;
  /* награда: победа 40 монет / 10 Сияния (первые 3 победы дня ×2 Сияния), ничья 25/6, поражение 15/4.
     Первые DUEL_FULL боёв дня — полная награда, дальше в 4 раза меньше (чтобы нельзя было бесконечно фармить) */
  const w=res==='win',tired=S.q.played>DUEL_FULL,x2=w&&S.wins<3&&!tired;let c=w?40:res==='draw'?25:15,g=w?10:res==='draw'?6:4;if(x2)g*=2;if(tired){c=Math.round(c/4);g=Math.max(1,Math.round(g/4))}if(w)S.wins++;S.coins+=c;
@@ -656,6 +670,7 @@ document.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.c
 sndBtnPaint();if(DEBUG){window.dbgSND=SND;window.dbgPlay=()=>PLAY[0][0]+":"+PLAY.length}
 
 render();renderGifts();spawnGifts();
+api('/hello',{ref:S.ref||null,stage:S.stage}).then(fromServer); // сервер: отметиться и узнать про друзей
 /* первый вход за день — сразу показываем награду за вход */
 if(S.hero&&S.tut===0)setTimeout(startTut,700); // обучение не досмотрели — продолжаем
 /* пришёл по ссылке «вызов на дуэль» — сразу открываем окно Дуэли (бой с другом онлайн — после сервера) */

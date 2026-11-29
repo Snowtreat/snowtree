@@ -365,6 +365,8 @@ const I18N={
 "Пригласить друга":["Invite a friend","Запросити друга","Invitar a un amigo","Convidar um amigo","Undang teman"],
 "Наряжай со мной новогоднюю ёлку в «Снежном шаре»! 🎄":["Decorate a Christmas tree with me in Snow Globe! 🎄","Прикрашай зі мною новорічну ялинку в «Сніжній кулі»! 🎄","¡Decora conmigo un árbol de Navidad en Bola de Nieve! 🎄","Decore comigo uma árvore de Natal no Globo de Neve! 🎄","Hias pohon Natal bersamaku di Bola Salju! 🎄"],
 "Ссылка скопирована — отправь её другу":["Link copied — send it to a friend","Посилання скопійовано — надішли його другу","Enlace copiado: envíaselo a un amigo","Link copiado — envie para um amigo","Tautan disalin — kirim ke teman"],
+"Твои друзья в игре":["Your friends in the game","Твої друзі в грі","Tus amigos en el juego","Seus amigos no jogo","Temanmu di game"],
+"ждём первую дуэль":["waiting for 1st duel","чекаємо першу дуель","falta su 1.er duelo","falta o 1º duelo","menunggu duel pertama"],
 "Отправить другу":["Send to a friend","Надіслати другу","Enviar a un amigo","Enviar para um amigo","Kirim ke teman"],
 "Скопировать ссылку":["Copy link","Скопіювати посилання","Copiar enlace","Copiar link","Salin tautan"],
 "Позвать друга в бой":["Challenge a friend","Поклич друга в бій","Reta a un amigo","Desafie um amigo","Tantang teman"],

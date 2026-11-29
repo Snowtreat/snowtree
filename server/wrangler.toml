@@ -1,0 +1,9 @@
+name = "snowglobe"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# база данных D1; database_id появится после команды: wrangler d1 create snowglobe
+[[d1_databases]]
+binding = "DB"
+database_name = "snowglobe"
+database_id = "PUT_ID_HERE"
