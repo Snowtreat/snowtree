@@ -6,4 +6,4 @@ compatibility_date = "2025-01-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "snowglobe"
-database_id = "PUT_ID_HERE"
+database_id = "9bc0ab31-312b-4d50-a659-40b7db24d00d"

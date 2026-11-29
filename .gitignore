@@ -2,3 +2,5 @@
 .claude/
 # рабочие заметки (личное) — только на компьютере
 CLAUDE.md
+# служебная папка wrangler
+server/.wrangler/

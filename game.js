@@ -35,7 +35,7 @@ const CLOUD=(()=>{
 /* ===== Сервер (папка server/, Cloudflare Worker) =====
    Через него засчитываются приглашённые друзья. Пустой API — сервер не подключён, игра работает как раньше.
    Сервер сам проверяет подпись Telegram (initData), поэтому подделать чужой id нельзя. */
-const API='';
+const API='https://snowglobe.khaymykv.workers.dev';
 function api(path,data){if(!API||!TG||!TG.initData)return Promise.resolve(null);
  return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({},data,{initData:TG.initData}))}).then(r=>r.ok?r.json():null).catch(()=>null)}
 /* переводим готовую разметку страницы на выбранный язык (lang.js) */
