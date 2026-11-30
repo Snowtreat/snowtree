@@ -3,7 +3,8 @@
 
 export const BOT = 'snowtree_game_bot';
 export const GAME = 'https://snowtreat.github.io/snowtree/';
-const PIC = GAME + 'bg.jpg';
+// картинка к приветствию — кадр из игры с надписями на языке игрока (img/promo-<язык>.jpg, снят с .claude/shot.html)
+const pic = l => GAME + 'img/promo-' + l + '.jpg?v=1';
 const LANGS = ['ru', 'uk', 'en', 'es', 'pt', 'id'];
 export const lang = c => { c = String(c || '').slice(0, 2); return LANGS.includes(c) ? c : (c === 'be' || c === 'kk') ? 'ru' : 'en'; };
 
@@ -87,7 +88,7 @@ export async function onUpdate(env, upd, stats) {
       .bind(uid, name, ref && +ref[1] !== uid ? +ref[1] : null, now).run();
     // кнопка меню в этом чате — на языке игрока
     await tg(env, 'setChatMenuButton', { chat_id: uid, menu_button: { type: 'web_app', text: t('play', l), web_app: { url: GAME } } });
-    return tg(env, 'sendPhoto', { chat_id: uid, photo: PIC, caption: t('hi', l, name), reply_markup: keyboard(l, uid) });
+    return tg(env, 'sendPhoto', { chat_id: uid, photo: pic(l), caption: t('hi', l, name), reply_markup: keyboard(l, uid) });
   }
   if (text.startsWith('/stats') && String(uid) === String(env.OWNER_ID || '')) {
     const s = await stats(true);

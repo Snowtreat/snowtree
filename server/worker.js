@@ -59,6 +59,8 @@ export default {
     const id = user.id;
     const name = String(user.first_name || user.username || 'Player').slice(0, 40);
     // имя для других игроков: ник (если выбран), иначе имя из Telegram
+    // счётчик онлайна и игроков видит только владелец игры (OWNER_ID), остальным не отдаём
+    const ownStats = async () => String(id) === String(env.OWNER_ID || '') ? pub(await stats()) : undefined;
     const dname = async () => ((await db.prepare(`SELECT nick FROM players WHERE id=?1`).bind(id).first()) || {}).nick || name;
 
     if (path === '/hello') {
@@ -69,13 +71,13 @@ export default {
       const nick = body.nick && !checkNick(body.nick) ? tidyNick(body.nick) : null;
       await db.prepare(`INSERT INTO players(id,name,ref,stage,created,seen,nick) VALUES(?1,?2,?3,?4,?5,?5,?6)
         ON CONFLICT(id) DO UPDATE SET name=?2, stage=?4, seen=?5, nick=COALESCE(?6,nick)`).bind(id, name, ref, stage, now, nick).run();
-      return out({ ...(await me(db, id)), stats: pub(await stats()) });
+      return out({ ...(await me(db, id)), stats: await ownStats() });
     }
 
     if (path === '/ping') {
       // игрок в игре: отметка «онлайн» (пишем не чаще раза в минуту)
       await db.prepare(`UPDATE players SET seen=?2 WHERE id=?1 AND seen < ?3`).bind(id, now, now - 60).run();
-      return out({ ok: true, stats: pub(await stats()) });
+      return out({ ok: true, stats: await ownStats() });
     }
 
     if (path === '/nick') {
