@@ -171,7 +171,7 @@ const friendsHTML0=()=>FRIENDS&&FRIENDS.length?`<h3 class="gsec">${tl('Твои 
 /* ёлки друзей: кнопка «В гости» у каждого; 🎁 — сегодня ещё можно подарить игрушку */
 const friendsHTML=()=>{if(!liveOK())return '';if(!FRIENDS)return `<p class="note">${tl('Загружаем друзей…')}</p>`;
  if(!FRIENDS.length)return `<div class="fr-empty">🎄 ${tl('Позови друзей — сможете ходить друг к другу в гости и вешать игрушки на ёлки!')}</div>`;
- return `<div class="list">${FRIENDS.map(f=>`<div class="item fr"><div><b>${f.on?'<i class="fr-on"></i>':''}${esc(f.n)}</b><small>${STAGES[f.st|0].n}${f.ok===undefined?'':' · '+(f.ok?'✓ '+tl('засчитан'):tl('ждём первую дуэль'))}</small></div><button class="btn ${f.g?'ghost':'gold'}" data-visit="${f.id|0}">${f.g?'':'🎁 '}${tl('В гости')}</button></div>`).join('')}</div>`};
+ return `<div class="list">${FRIENDS.map(f=>`<div class="item fr"><div><b>${f.on?'<i class="fr-on"></i>':''}${esc(f.n)}</b><small>${STAGES[f.st|0].n}${f.ok===undefined?'':' · '+(f.ok?'✓ '+tl('засчитан'):tl('ждём первую дуэль'))}</small></div><button class="btn ${f.g?'ghost':'gold'}" data-visit="${+f.id||0}">${f.g?'':'🎁 '}${tl('В гости')}</button></div>`).join('')}</div>`};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* ===== Ёлки друзей: в гости и подарки =====
    VISIT — к кому пришли: {id,n,tree:{st,tr,tp,gar,sk,hero},items,gifted}. Площадь показывает его ёлку, свои подарки/сундук/меню прячутся.
