@@ -1,4 +1,4 @@
-import { onUpdate, setup, hookSecret, notifyGift } from './bot.js';
+import { onUpdate, setup, hookSecret, notifyGift, notifyFriend } from './bot.js';
 import { checkNick, tidyNick } from './nick.js';
 
 /* Сервер «Снежной ёлки» — Cloudflare Worker + база D1.
@@ -73,10 +73,12 @@ export default {
       await db.prepare(`INSERT INTO players(id,name,ref,stage,created,seen,nick,tree,lang) VALUES(?1,?2,?3,?4,?5,?5,?6,?7,?8)
         ON CONFLICT(id) DO UPDATE SET name=?2, stage=?4, seen=?5, nick=COALESCE(?6,nick), tree=COALESCE(?7,tree), lang=?8`).bind(id, name, ref, stage, now, nick, tree, lang).run();
       // друзья: кто пригласил (новичку) и чью ссылку открыл (любому игроку)
-      const p = await db.prepare(`SELECT ref FROM players WHERE id=?1`).bind(id).first();
+      const p = await db.prepare(`SELECT ref, nick FROM players WHERE id=?1`).bind(id).first();
+      await db.prepare(`UPDATE players SET nkey=?2 WHERE id=?1`).bind(id, skey((p && p.nick) || name)).run();
       if (p && p.ref) await addFriend(db, id, p.ref, now);
       const fr = parseInt(body.fr, 10); if (Number.isFinite(fr) && fr > 0 && fr !== id) await addFriend(db, id, fr, now);
-      return out({ ...(await me(db, id)), gifts: await myGifts(db, id), stats: await ownStats() });
+      const tag = await ensureTag(db, id);
+      return out({ ...(await me(db, id)), tag, gifts: await myGifts(db, id), stats: await ownStats() });
     }
 
     if (path === '/ping') {
@@ -89,6 +91,25 @@ export default {
 
     /* ===== Ёлки друзей: в гости и подарки ===== */
     if (path === '/friends') return out(await me(db, id));
+    if (path === '/search') {
+      // по номеру (#4821 или 4821) — точное совпадение; иначе — ники, начинающиеся с введённого
+      const q = String(body.q || '').trim().slice(0, 20); let rows = [];
+      const m = /^#?(\d{3,6})$/.exec(q);
+      if (m) rows = (await db.prepare(`SELECT id, COALESCE(nick,name) AS n, tag, stage, seen FROM players WHERE tag=?1 AND id<>?2`).bind(+m[1], id).all()).results;
+      else if (skey(q).length >= 2) rows = (await db.prepare(`SELECT id, COALESCE(nick,name) AS n, tag, stage, seen FROM players WHERE nkey LIKE ?1 AND id<>?2 AND tag IS NOT NULL ORDER BY seen DESC LIMIT 20`).bind(skey(q).replace(/[%_]/g, '') + '%', id).all()).results;
+      const fr = new Set(((await db.prepare(`SELECT b FROM friends WHERE a=?1`).bind(id).all()).results).map(r => r.b));
+      return out({ ok: true, res: rows.map(r => ({ id: r.id, n: r.n, tag: r.tag, st: r.stage | 0, f: fr.has(r.id), on: now - (r.seen || 0) < 300 })) });
+    }
+    if (path === '/friend/add') {
+      const to = parseInt(body.to, 10);
+      if (!Number.isFinite(to) || to === id) return out({ ok: false, error: 'bad' }, 400);
+      const t = await db.prepare(`SELECT id, lang FROM players WHERE id=?1`).bind(to).first();
+      if (!t) return out({ ok: false, error: 'nf' }, 404);
+      const was = await isFriend(db, id, to);
+      await addFriend(db, id, to, now);
+      if (!was) { const myTag = await ensureTag(db, id); try { await notifyFriend(env, to, t.lang || 'en', (await dname()) + ' #' + myTag); } catch (e) { } }
+      return out({ ...(await me(db, id)), added: true });
+    }
     if (path === '/visit') {
       const to = await friendId(db, id, body.to);
       if (!to) return out({ ok: false, error: 'friend' }, 403);
@@ -118,7 +139,7 @@ export default {
       const why = checkNick(body.nick);
       if (why) return out({ ok: false, error: why });
       const nick = tidyNick(body.nick);
-      await db.prepare(`UPDATE players SET nick=?2 WHERE id=?1`).bind(id, nick).run();
+      await db.prepare(`UPDATE players SET nick=?2, nkey=?3 WHERE id=?1`).bind(id, nick, skey(nick)).run();
       return out({ ok: true, nick });
     }
     if (path === '/duel') {
@@ -214,11 +235,21 @@ function cleanInfo(x) {
 async function me(db, id) {
   const inv = await db.prepare(`SELECT COUNT(*) AS n FROM players WHERE ref=?1 AND counted=1`).bind(id).first();
   const now = Math.floor(Date.now() / 1000);
-  const { results } = await db.prepare(`SELECT p.id, COALESCE(p.nick, p.name) AS name, p.stage, p.ref, p.counted, p.seen,
+  const { results } = await db.prepare(`SELECT p.id, COALESCE(p.nick, p.name) AS name, p.tag, p.stage, p.ref, p.counted, p.seen,
       (SELECT 1 FROM gifts g WHERE g.a=?1 AND g.b=p.id AND g.day=?2) AS gifted
     FROM friends f JOIN players p ON p.id=f.b WHERE f.a=?1 ORDER BY p.seen DESC LIMIT 100`).bind(id, dayN(now)).all();
-  return { ok: true, invites: inv ? inv.n : 0, friends: results.map(r => ({ id: r.id, n: r.name, st: r.stage, ok: r.ref === id ? !!r.counted : undefined, g: !!r.gifted, on: now - (r.seen || 0) < 300 })) };
+  return { ok: true, invites: inv ? inv.n : 0, friends: results.map(r => ({ id: r.id, n: r.name, tag: r.tag, st: r.stage, ok: r.ref === id ? !!r.counted : undefined, g: !!r.gifted, on: now - (r.seen || 0) < 300 })) };
 }
+/* номер игрока: 4 цифры (1000–9999), у каждого свой; когда кончатся — 5 цифр */
+async function ensureTag(db, id) {
+  const p = await db.prepare(`SELECT tag FROM players WHERE id=?1`).bind(id).first(); if (p && p.tag) return p.tag;
+  for (let i = 0; i < 40; i++) { const t = i < 30 ? 1000 + Math.floor(Math.random() * 9000) : 10000 + Math.floor(Math.random() * 90000);
+    const r = await db.prepare(`UPDATE players SET tag=?2 WHERE id=?1 AND tag IS NULL AND NOT EXISTS (SELECT 1 FROM players WHERE tag=?2)`).bind(id, t).run();
+    if (r.meta.changes) return t; const again = await db.prepare(`SELECT tag FROM players WHERE id=?1`).bind(id).first(); if (again && again.tag) return again.tag; }
+  return null;
+}
+/* ключ для поиска: нижний регистр, ё→е (SQLite сам не умеет нижний регистр для кириллицы) */
+const skey = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim().slice(0, 40);
 const dayN = now => Math.floor((now + 2 * 3600) / 86400); // «сутки» по Киеву (UTC+2)
 const lang2 = c => { c = String(c || '').slice(0, 2); return ['ru', 'uk', 'en', 'es', 'pt', 'id'].includes(c) ? c : 'en'; };
 async function addFriend(db, a, b, now) {

@@ -33,3 +33,9 @@ CREATE TABLE IF NOT EXISTS friends(a INTEGER, b INTEGER, created INTEGER, PRIMAR
 -- подарки: a повесил(а) игрушку orn на ёлку b; одна в сутки (day) на каждую пару
 CREATE TABLE IF NOT EXISTS gifts(id INTEGER PRIMARY KEY AUTOINCREMENT, a INTEGER, b INTEGER, orn TEXT, x REAL, y REAL, day INTEGER, created INTEGER, seen INTEGER NOT NULL DEFAULT 0, UNIQUE(a, b, day));
 CREATE INDEX IF NOT EXISTS idx_gifts_b ON gifts(b, seen);
+
+-- номер игрока (#4821) и ключ поиска по нику
+-- ALTER TABLE players ADD COLUMN tag INTEGER;
+-- ALTER TABLE players ADD COLUMN nkey TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_players_tag ON players(tag);
+CREATE INDEX IF NOT EXISTS idx_players_nkey ON players(nkey);

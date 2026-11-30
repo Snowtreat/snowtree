@@ -134,7 +134,7 @@ function shareURL(link,text){
  if(TG&&TG.openTelegramLink){try{TG.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent(text));return}catch(e){}}
  copyURL(link)}
 /* «Скопировать ссылку»: новый способ (clipboard), а если телефон его не даёт — старый через скрытое поле */
-function copyURL(link){const ok=()=>toast(tl('Ссылка скопирована — отправь её другу'));
+function copyURL(link,msg){const ok=()=>toast(msg||tl('Ссылка скопирована — отправь её другу'));
  const old=()=>{try{const t=document.createElement('textarea');t.value=link;t.setAttribute('readonly','');t.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(t);t.select();t.setSelectionRange(0,link.length);const r=document.execCommand('copy');t.remove();r?ok():toast(link)}catch(e){toast(link)}};
  try{navigator.clipboard.writeText(link).then(ok,old)}catch(e){old()}}
 
@@ -164,14 +164,27 @@ function joinLive(code){api('/live/join',{code,info:myInfo()}).then(r=>{
 const shareBtns=k=>`<div class="shr"><button class="btn gold" data-share="${k}">📨 ${tl('Отправить другу')}</button><button class="btn ghost" data-copy="${k}">🔗 ${tl('Скопировать ссылку')}</button></div>`;
 /* ответ сервера: сколько друзей засчитано и кто они. Число приглашённых только растёт */
 let FRIENDS=null;
-function fromServer(r){if(!r||!r.ok)return;if(r.stats)showOnline(r.stats);if(Array.isArray(r.gifts)&&r.gifts.length)setTimeout(()=>receiveGifts(r.gifts),1200);if(!Array.isArray(r.friends))return;FRIENDS=r.friends;
+function fromServer(r){if(!r||!r.ok)return;if(r.stats)showOnline(r.stats);if(r.tag&&S.tag!==r.tag){S.tag=r.tag;save()}if(Array.isArray(r.gifts)&&r.gifts.length)setTimeout(()=>receiveGifts(r.gifts),1200);if(!Array.isArray(r.friends))return;FRIENDS=r.friends;
  const n=r.invites|0;if(n>S.invites){const was=S.invites;S.invites=n;save();toast(tl(INV.some(x=>x.n>was&&x.n<=n)?'Друг приглашён! Забери награду':'Друг приглашён'))}
- dots();if(cur==='friends'&&sheet.classList.contains('on'))$('sBody').innerHTML=VIEWS.friends()}
+ dots();refreshFriends()}
+function refreshFriends(){if(cur==='friends'&&sheet.classList.contains('on')&&!(document.activeElement&&document.activeElement.id==='frQ'))$('sBody').innerHTML=VIEWS.friends()}
 const friendsHTML0=()=>FRIENDS&&FRIENDS.length?`<h3 class="gsec">${tl('Твои друзья в игре')}</h3><div class="list">${FRIENDS.map(f=>`<div class="item"><div><b>${esc(f.n)}</b><small>${STAGES[f.st|0].n}</small></div><small class="invp">${f.ok?'✓':tl('ждём первую дуэль')}</small></div>`).join('')}</div>`:'';
 /* ёлки друзей: кнопка «В гости» у каждого; 🎁 — сегодня ещё можно подарить игрушку */
+/* ===== Поиск игроков: по нику или номеру (#4821) ===== у каждого свой номер S.tag (выдаёт сервер) */
+const SEARCH={q:'',res:null,busy:false};
+const searchBlock=()=>`<div class="mytag"><span>${tl('Твой номер')}</span><b>${esc(S.nick||'')} <span class="ftag">#${S.tag||'…'}</span></b>${S.tag?`<button class="btn ghost" data-copytag>📋</button>`:''}</div>
+ <div class="fsearch"><input id="frQ" maxlength="20" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="${tl('Ник или номер, например #1234')}" value="${esc(SEARCH.q)}"><button class="btn gold" data-fsearch>🔍</button></div>${searchRes()}`;
+const searchRes=()=>{if(SEARCH.busy)return `<p class="note">${tl('Ищем…')}</p>`;if(!SEARCH.res)return '';if(!SEARCH.res.length)return `<p class="note">${tl('Никого не нашли. Проверь ник или номер.')}</p>`;
+ return `<div class="list sres">${SEARCH.res.map(r=>`<div class="item fr"><div><b>${r.on?'<i class="fr-on"></i>':''}${esc(r.n)} <span class="ftag">#${+r.tag||''}</span></b><small>${STAGES[r.st|0].n}</small></div>${r.f?`<button class="btn ghost" data-visit="${+r.id||0}">${tl('В гости')}</button>`:`<button class="btn gold" data-fadd="${+r.id||0}">➕ ${tl('Добавить')}</button>`}</div>`).join('')}</div>`};
+function doSearch(){const el=$('frQ'),q=(el?el.value:SEARCH.q).trim();SEARCH.q=q;if(q.replace('#','').length<2)return toast(tl('Введи хотя бы 2 буквы ника или номер'));
+ SEARCH.busy=true;SEARCH.res=null;if(el)el.blur();refreshFriends();
+ api('/search',{q}).then(r=>{SEARCH.busy=false;SEARCH.res=r&&r.ok?r.res:[];if(!r)toast(tl('Сервер не отвечает, попробуй позже'));refreshFriends()})}
+function addFriend(fid){api('/friend/add',{to:fid}).then(r=>{if(!r||!r.ok)return toast(tl('Не получилось добавить — попробуй ещё раз'));
+ const x=(SEARCH.res||[]).find(q=>q.id===fid);if(x)x.f=true;fromServer(r);sfx('sparkle');toast(tl('{0} теперь в друзьях! Загляни в гости 🎄',x?x.n:''));refreshFriends()})}
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.id==='frQ'){e.preventDefault();doSearch()}});
 const friendsHTML=()=>{if(!liveOK())return '';if(!FRIENDS)return `<p class="note">${tl('Загружаем друзей…')}</p>`;
  if(!FRIENDS.length)return `<div class="fr-empty">🎄 ${tl('Позови друзей — сможете ходить друг к другу в гости и вешать игрушки на ёлки!')}</div>`;
- return `<div class="list">${FRIENDS.map(f=>`<div class="item fr"><div><b>${f.on?'<i class="fr-on"></i>':''}${esc(f.n)}</b><small>${STAGES[f.st|0].n}${f.ok===undefined?'':' · '+(f.ok?'✓ '+tl('засчитан'):tl('ждём первую дуэль'))}</small></div><button class="btn ${f.g?'ghost':'gold'}" data-visit="${+f.id||0}">${f.g?'':'🎁 '}${tl('В гости')}</button></div>`).join('')}</div>`};
+ return `<div class="list">${FRIENDS.map(f=>`<div class="item fr"><div><b>${f.on?'<i class="fr-on"></i>':''}${esc(f.n)}${f.tag?` <span class="ftag">#${+f.tag}</span>`:''}</b><small>${STAGES[f.st|0].n}${f.ok===undefined?'':' · '+(f.ok?'✓ '+tl('засчитан'):tl('ждём первую дуэль'))}</small></div><button class="btn ${f.g?'ghost':'gold'}" data-visit="${+f.id||0}">${f.g?'':'🎁 '}${tl('В гости')}</button></div>`).join('')}</div>`};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* ===== Ёлки друзей: в гости и подарки =====
    VISIT — к кому пришли: {id,n,tree:{st,tr,tp,gar,sk,hero},items,gifted}. Площадь показывает его ёлку, свои подарки/сундук/меню прячутся.
@@ -504,7 +517,7 @@ const VIEWS={
  wait:()=>`<div class="waitbox"><div class="wspin">❄️</div><p><b>${tl('Ждём друга…')}</b></p><p class="note">${tl('Как только друг откроет ссылку, начнётся бой. Не закрывай это окно.')}</p>${shareBtns('w')}</div>`,
  friends:()=>{const gave=S.giftDay===today();
   /* подарки друзьям заработают вместе с сервером — пока только в тест-режиме */
-  return `${liveOK()?`<div class="col"><h3>🎄 ${tl('Ёлки друзей')}</h3></div><p class="note">${tl('Заходи в гости и вешай другу игрушку — раз в день каждому.')}</p>${friendsHTML()}`:''}${DEBUG&&!liveOK()?`<div class="item"><div><b>${tl('Подарок другу')}</b><small>${tl('Раз в день можно повесить игрушку на ёлку друга.')}</small></div><button class="btn gold" data-gift ${gave?'disabled':''}>${tl(gave?'Завтра':'Подарить')}</button></div>
+  return `${liveOK()?searchBlock():''}${liveOK()?`<div class="col"><h3>🎄 ${tl('Ёлки друзей')}</h3></div><p class="note">${tl('Заходи в гости и вешай другу игрушку — раз в день каждому.')}</p>${friendsHTML()}`:''}${DEBUG&&!liveOK()?`<div class="item"><div><b>${tl('Подарок другу')}</b><small>${tl('Раз в день можно повесить игрушку на ёлку друга.')}</small></div><button class="btn gold" data-gift ${gave?'disabled':''}>${tl(gave?'Завтра':'Подарить')}</button></div>
   <div class="item" style="margin-top:8px"><div><b>${tl('Тест: подарок от друга')}</b><small>${tl('Так выглядит, когда подарок получаешь ты.')}</small></div><button class="btn ghost" data-getgift>${tl('Получить')}</button></div>`:''}
   <div class="col"><h3>${tl('За приглашения')}<span>${tl('приглашено: {0}',S.invites)}</span></h3></div><p class="note">${tl('Позови друзей в игру — за них крутые награды: кристаллы, подарки и сундуки!')}</p>${shareBtns('r')}<div class="list">${INV.map(r=>{const P=invPrize(r),got=(S.invGot||[]).includes(r.n),ready=S.invites>=r.n&&!got;
    return `<div class="item inv${ready?' ready':''}${got?' got':''}"><img class="invimg" src="${P.img}" alt=""><div><b>${r.n} ${tl(r.n===1?'друг':r.n<5?'друга':'друзей')}</b><small>${tl('{0} кристаллов + {1}',r.cr,P.name)}</small></div>${got?'<b style="color:#7dffb0">✓</b>':ready?`<button class="btn gold" data-invclaim="${r.n}">${tl('Забрать')}</button>`:`<small class="invp">${Math.min(S.invites,r.n)}/${r.n}</small>`}</div>`}).join('')}</div>
@@ -540,6 +553,9 @@ $('sBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
  if('gift' in b.dataset){S.giftDay=today();S.coins+=10;toast(tl('Игрушка улетела другу. +10 монет за доброту'))}
  if('getgift' in b.dataset)toast(tl('Друг повесил тебе «{0}» — она в коробке',give(roll(0)).n));
  if(b.dataset.visit){visitFriend(+b.dataset.visit);return}
+ if('fsearch' in b.dataset){doSearch();return}
+ if(b.dataset.fadd){addFriend(+b.dataset.fadd);return}
+ if('copytag' in b.dataset){copyURL(`${S.nick||''} #${S.tag}`,tl('Номер скопирован — отправь его другу'));return}
  if(b.dataset.giftu){hangGift(+b.dataset.giftu);return}
  if(b.dataset.share){shareLink(b.dataset.share);return}
  if(b.dataset.copy){copyLink(b.dataset.copy);return}

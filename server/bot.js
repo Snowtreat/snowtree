@@ -79,6 +79,15 @@ const GIFT_MSG = {
   en: '🎁 {0} hung an ornament on your tree! Take a look 👀', es: '🎁 ¡{0} colgó un adorno en tu árbol! Échale un vistazo 👀',
   pt: '🎁 {0} pendurou um enfeite na sua árvore! Dá uma olhada 👀', id: '🎁 {0} menggantung hiasan di pohonmu! Lihat yuk 👀',
 };
+const FRIEND_MSG = {
+  ru: '🎄 {0} добавил(а) тебя в друзья! Заходи друг к другу в гости и дарите игрушки 🎁', uk: '🎄 {0} додав(ла) тебе в друзі! Заходьте одне до одного в гості й даруйте іграшки 🎁',
+  en: '🎄 {0} added you as a friend! Visit each other and gift ornaments 🎁', es: '🎄 ¡{0} te agregó como amigo! Visitaos y regalaos adornos 🎁',
+  pt: '🎄 {0} adicionou você como amigo! Visitem um ao outro e troquem enfeites 🎁', id: '🎄 {0} menambahkanmu sebagai teman! Saling berkunjung dan beri hiasan 🎁',
+};
+export async function notifyFriend(env, to, l, fromName) {
+  const L = FRIEND_MSG[l] ? l : 'en';
+  return tg(env, 'sendMessage', { chat_id: to, text: FRIEND_MSG[L].replace('{0}', fromName), reply_markup: { inline_keyboard: [[{ text: t('play', L), web_app: { url: GAME } }]] } });
+}
 export async function notifyGift(env, to, l, fromName) {
   const L = GIFT_MSG[l] ? l : 'en';
   return tg(env, 'sendMessage', { chat_id: to, text: GIFT_MSG[L].replace('{0}', fromName), reply_markup: { inline_keyboard: [[{ text: t('play', L), web_app: { url: GAME } }]] } });

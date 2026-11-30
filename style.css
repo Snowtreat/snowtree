@@ -304,3 +304,11 @@ body.visiting .ui-top,body.visiting .nav,body.visiting #gifts,body.visiting #che
 .gpick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.gp{font:inherit;color:#fff;background:rgba(255,255,255,.08);border:2px solid var(--line);border-radius:16px;padding:8px 4px;cursor:pointer;position:relative;display:flex;flex-direction:column;align-items:center;gap:4px}
 .gp img{width:56px;height:56px;object-fit:contain}.gp b{font-size:12px;line-height:1.1;text-align:center}.gp i{position:absolute;top:4px;right:6px;font-style:normal;font-size:12px;font-weight:900;color:#ffe08a}
 .gp.r1{border-color:#64b5ef}.gp.r2{border-color:#c88cff}.gp.r3{border-color:#ffd34d}
+
+/* поиск игроков и свой номер */
+.mytag{display:flex;align-items:center;gap:8px;background:rgba(255,224,138,.1);border:1.5px solid rgba(255,224,138,.45);border-radius:16px;padding:8px 10px 8px 14px;margin-bottom:10px}
+.mytag span{color:var(--muted);font-size:13px;font-weight:800}.mytag b{flex:1;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mytag .btn{min-height:38px;padding:4px 10px}
+.ftag{color:#ffd27a;font-weight:800;opacity:.9}
+.fsearch{display:flex;gap:8px;margin-bottom:10px}.fsearch input{flex:1;min-width:0;font:inherit;font-size:16px;font-weight:800;padding:10px 14px;border-radius:14px;border:2px solid var(--line);background:rgba(255,255,255,.1);color:#fff;outline:none}
+.fsearch input:focus{border-color:#ffe08a}.fsearch .btn{min-height:46px;padding:6px 16px}
+.sres{margin-bottom:12px}
