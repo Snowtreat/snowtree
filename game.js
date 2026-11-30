@@ -750,68 +750,34 @@ const SFX={
 /* один и тот же звук не чаще, чем раз в SFX_GAP мс (при быстрых нажатиях звуки не копятся) */
 const SFX_GAP={rustle:220,click:50,pop:60,coin:80,sparkle:150,chime:60,splat:60,tick:100},sfxLast={};
 function sfx(k){try{if(!sfxOn()||!SFX[k])return;const now=performance.now(),g=SFX_GAP[k]||40;if(now-(sfxLast[k]||0)<g)return;sfxLast[k]=now;SFX[k]()}catch(e){}}
-/* ===== ФОНОВАЯ МУЗЫКА: своя зимняя мелодия-вальс (без чужих авторских прав) ===== */
-const CH={C:[48,[64,67,72]],Am:[45,[64,69,72]],F:[41,[65,69,72]],G:[43,[62,67,71]],G7:[43,[62,65,71]],D7:[38,[62,66,72]],Em:[40,[64,67,71]],Dm:[38,[62,65,69]],A:[45,[64,69,73]]};
-/* Трек 1: «Jingle Bells» (Дж. Пирпонт, 1857 — общественное достояние), своя аранжировка */
-const JB_V=[['C',[67,1,76,1,74,1,72,1]],['C',[67,3,67,.5,67,.5]],['C',[67,1,76,1,74,1,72,1]],['F',[69,4]],
- ['F',[69,1,77,1,76,1,74,1]],['G7',[71,4]],['G7',[79,1,79,1,77,1,74,1]],['C',[76,4]],
- ['C',[67,1,76,1,74,1,72,1]],['C',[67,4]],['C',[67,1,76,1,74,1,72,1]],['F',[69,3,69,1]],
- ['F',[69,1,77,1,76,1,74,1]],['G7',[79,1,79,1,79,1,79,1]],['G7',[81,1,79,1,77,1,74,1]],['C',[72,2,79,2]]];
-const JB_C=[['C',[76,1,76,1,76,2]],['C',[76,1,76,1,76,2]],['C',[76,1,79,1,72,1.5,74,.5]],['C',[76,4]],
- ['F',[77,1,77,1,77,1.5,77,.5]],['C',[77,1,76,1,76,1,76,.5,76,.5]],['D7',[76,1,74,1,74,1,76,1]],['G7',[74,2,79,2]],
- ['C',[76,1,76,1,76,2]],['C',[76,1,76,1,76,2]],['C',[76,1,79,1,72,1.5,74,.5]],['C',[76,4]],
- ['F',[77,1,77,1,77,1.5,77,.5]],['C',[77,1,76,1,76,1,76,.5,76,.5]],['G7',[79,1,79,1,77,1,74,1]],['C',[72,4]]];
-/* Трек 2: свой зимний вальс */
-const WALTZ=[['C',[76,1,79,1,84,1]],['Am',[83,2,81,1]],['F',[81,1,79,1,77,1]],['G',[79,2,74,1]],
- ['C',[76,1,79,1,76,1]],['Em',[74,2,76,1]],['F',[77,1,81,1,84,1]],['G',[83,3]],
- ['Am',[84,1,83,1,81,1]],['F',[81,2,77,1]],['C',[79,1,76,1,72,1]],['G',[74,3]],
- ['F',[77,1,81,1,79,1]],['G',[77,1,74,1,71,1]],['C',[72,3]],['C',[0,3]],
- ['F',[81,1,84,1,89,1]],['G',[86,2,83,1]],['Em',[79,1,83,1,88,1]],['Am',[84,3]],
- ['Dm',[77,1,81,1,86,1]],['G',[84,1,83,1,81,1]],['C',[79,2,76,1]],['C',[79,3]],
- ['F',[81,1,79,1,77,1]],['G',[74,1,79,1,83,1]],['Em',[83,2,79,1]],['A',[85,1,81,1,76,1]],
- ['Dm',[77,2,81,1]],['G',[79,1,77,1,74,1]],['C',[76,2,74,1]],['C',[72,3]]];
-/* Трек 3: своя лёгкая мелодия для боя (маримба, мягко) */
-const FIGHT=[['C',[67,.5,72,.5,76,1,74,.5,72,.5,67,1]],['Am',[69,.5,72,.5,76,1,79,1,76,1]],['F',[77,.5,76,.5,74,1,72,.5,69,.5,72,1]],['G',[71,1,74,1,79,2]],
- ['C',[76,.5,79,.5,76,.5,72,.5,74,1,76,1]],['Am',[72,.5,76,.5,81,1,79,.5,76,.5,72,1]],['Dm',[74,.5,77,.5,81,1,77,.5,74,.5,69,1]],['G',[71,.5,74,.5,71,.5,67,.5,0,2]],
- ['F',[69,1,72,.5,77,.5,76,1,72,1]],['G',[71,1,74,.5,79,.5,77,1,74,1]],['Em',[76,.5,79,.5,83,1,79,.5,76,.5,71,1]],['Am',[72,.5,76,.5,81,2,0,1]],
- ['Dm',[77,.5,76,.5,74,.5,72,.5,74,1,77,1]],['G',[79,.5,77,.5,74,.5,71,.5,74,1,67,1]],['C',[72,1,76,1,79,.5,76,.5,72,1]],['C',[72,2,0,2]]];
-const TRACKS=[{beat:.42,meter:4,bells:true,bars:[...JB_C,...JB_V,...JB_C,...JB_C.map(([c,m])=>[c,m.map((v,i)=>i%2?v:v&&v+12)])]},
-              {beat:.5,meter:3,bells:false,bars:WALTZ},{beat:.38,meter:4,soft:true,bars:[...FIGHT,...FIGHT]}];
-const LISTS={main:[0],fight:[2]};let PLAY=[];SND.scene='main';
-function buildPlay(){PLAY=[];LISTS[SND.scene].forEach(ti=>TRACKS[ti].bars.forEach((_,bi)=>PLAY.push([ti,bi])))}buildPlay();
-function musicScene(sc){if(SND.scene===sc)return;SND.scene=sc;buildPlay();if(SND.timer){clearInterval(SND.timer);SND.timer=null;const c=SND.ctx,g=SND.mus.gain;g.cancelScheduledValues(c.currentTime);g.setTargetAtTime(0,c.currentTime,.15);setTimeout(()=>{if(SND.mode===0&&!SND.timer){SND.restart=true;musicApply()}},1300)}}
-function celesta(n,t,dur){const c=SND.ctx,f=NOTE(n);[[1,.07],[2,.022],[3.01,.008]].forEach(([m,v])=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f*m;
- g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+dur+.9/m);o.connect(g);g.connect(SND.mus);o.start(t);o.stop(t+dur+1)})}
-function pluck(ns,t,v=.022){const c=SND.ctx,fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.value=1700;fl.connect(SND.mus);
- ns.forEach(n=>{const o=c.createOscillator(),g=c.createGain();o.type='triangle';o.frequency.value=NOTE(n);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.45);o.connect(g);g.connect(fl);o.start(t);o.stop(t+.5)})}
-function bass(n,t,len){const c=SND.ctx,o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=NOTE(n);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.11,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+len);o.connect(g);g.connect(SND.mus);o.start(t);o.stop(t+len+.1)}
-function marimba(n,t,dur){const c=SND.ctx,f=NOTE(n),fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.value=2200;fl.connect(SND.mus);const len=Math.min(.55,dur+.25);
- [[1,.085],[4,.012]].forEach(([m,v])=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f*m;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+(m>1?.08:len));o.connect(g);g.connect(fl);o.start(t);o.stop(t+len+.05)})}
-function shaker(t,v){const c=SND.ctx,s=c.createBufferSource(),fl=c.createBiquadFilter(),g=c.createGain();s.buffer=SND.noise;fl.type='bandpass';fl.frequency.value=2600;fl.Q.value=.8;
- g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.07);s.connect(fl);fl.connect(g);g.connect(SND.mus);s.start(t,Math.random()*.5);s.stop(t+.1)}
-function sleigh(t,v){const c=SND.ctx,s=c.createBufferSource(),fl=c.createBiquadFilter(),g=c.createGain();s.buffer=SND.noise;fl.type='highpass';fl.frequency.value=7000;
- g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.exponentialRampToValueAtTime(.0001,t+.12);s.connect(fl);fl.connect(g);g.connect(SND.mus);s.start(t,Math.random()*.5);s.stop(t+.15)}
-function schedBar(k,t){const [ti,bi]=PLAY[k%PLAY.length],tr=TRACKS[ti],B=tr.beat,[ch,mel]=tr.bars[bi],[root,tri]=CH[ch];
- if(tr.soft){bass(root,t,B*1.5);bass(root+7,t+2*B,B*1.5);pluck(tri,t+B,.012);pluck(tri,t+3*B,.012);for(let i=0;i<8;i++)shaker(t+i*B/2,i%2?.012:.02);
-  let x=0;for(let i=0;i<mel.length;i+=2){const n=mel[i],d=mel[i+1];if(n)marimba(n,t+x*B,d*B);x+=d}return B*tr.meter}
- if(tr.meter===3){bass(root,t,B*2.6);pluck(tri,t+B);pluck(tri,t+2*B,.016)}
- else{bass(root,t,B*1.6);bass(root+7,t+2*B,B*1.6);pluck(tri,t+B,.018);pluck(tri,t+3*B,.018);for(let i=0;i<8;i++)sleigh(t+i*B/2,i%2?.025:.045)}
- let x=0;for(let i=0;i<mel.length;i+=2){const n=mel[i],d=mel[i+1];if(n){celesta(n,t+x*B,d*B);if(d>=2)celesta(n+12,t+x*B+.02,d*B*.5)}x+=d}
- if(bi===tr.bars.length-1)for(let i=0;i<5;i++)celesta([84,88,91,96,100][i],t+B*1.2+i*.09,.2);
- return B*tr.meter}
+/* ===== ФОНОВАЯ МУЗЫКА: «Jingle Bells» — запись с лицензией CC0 (OpenGameArt, автор «ChristmasSongs»), файл audio/jingle-bells.mp3 =====
+   Играет по кругу (тишина в конце записи обрезается), тихо и мягко: фильтр срезает резкие верха, лёгкое эхо «площади».
+   В бою — та же мелодия ещё тише. Файл грузится после первого касания экрана (раньше браузер звук не разрешает).
+   Громкость — MUS.vol, мягкость — MUS.lp (частота фильтра), эхо — MUS.wet. */
+const MUS={src:'audio/jingle-bells.mp3',buf:null,loading:false,node:null,loopEnd:0,vol:{main:.2,fight:.1},lp:4200,wet:.22};
+SND.scene='main';
+function musicScene(sc){if(SND.scene===sc)return;SND.scene=sc;musicApply()}
+function musicLoad(){if(MUS.buf||MUS.loading||!SND.ctx)return;MUS.loading=true;
+ fetch(MUS.src).then(r=>r.arrayBuffer()).then(ab=>new Promise((ok,no)=>SND.ctx.decodeAudioData(ab,ok,no))).then(b=>{MUS.buf=b;
+  const d=b.getChannelData(0);let e=d.length-1;while(e>0&&Math.abs(d[e])<.01)e--;MUS.loopEnd=Math.min(b.duration,e/b.sampleRate+.4);musicApply()})
+ .catch(()=>{MUS.loading=false})}
 function musicApply(){if(!SND.ctx)return;const c=SND.ctx,on=SND.mode===0;
- if(!SND.rev){const len=c.sampleRate*2.6,ir=c.createBuffer(2,len,c.sampleRate);for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6)}
-  SND.rev=c.createConvolver();SND.rev.buffer=ir;const wet=c.createGain();wet.gain.value=.45;SND.mus.disconnect();const dry=c.createGain();dry.gain.value=.8;
-  SND.mus.connect(dry);dry.connect(SND.master);SND.mus.connect(SND.rev);SND.rev.connect(wet);wet.connect(SND.master)}
- SND.mus.gain.setTargetAtTime(on?(SND.scene==='fight'?.3:.55):0,c.currentTime,SND.restart?.05:.5);SND.restart=false;
- if(on&&!SND.timer){let bar=0,next=c.currentTime+.3;SND.timer=setInterval(()=>{while(next<c.currentTime+1.2){next+=schedBar(bar,next);bar++}},250)}
- if(!on&&SND.timer){clearInterval(SND.timer);SND.timer=null}}
+ if(!SND.rev){const len=c.sampleRate*2.2,ir=c.createBuffer(2,len,c.sampleRate);for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3)}
+  SND.rev=c.createConvolver();SND.rev.buffer=ir;const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=MUS.lp;lp.Q.value=.5;
+  const wet=c.createGain();wet.gain.value=MUS.wet;const dry=c.createGain();dry.gain.value=.9;SND.mus.disconnect();
+  SND.mus.connect(lp);lp.connect(dry);dry.connect(SND.master);lp.connect(SND.rev);SND.rev.connect(wet);wet.connect(SND.master)}
+ SND.mus.gain.cancelScheduledValues(c.currentTime);SND.mus.gain.setTargetAtTime(on?MUS.vol[SND.scene==='fight'?'fight':'main']:0,c.currentTime,.6);
+ if(on&&!MUS.buf)return musicLoad();
+ if(on&&!MUS.node){const sNode=c.createBufferSource();sNode.buffer=MUS.buf;sNode.loop=true;sNode.loopStart=0;sNode.loopEnd=MUS.loopEnd||MUS.buf.duration;sNode.connect(SND.mus);sNode.start(c.currentTime+.05);MUS.node=sNode}
+ if(!on&&MUS.node){const old=MUS.node;MUS.node=null;setTimeout(()=>{try{old.stop()}catch(e){}},2500)}}
+/* игру свернули — звук на паузу, вернулись — продолжаем */
+document.addEventListener('visibilitychange',()=>{if(!SND.ctx)return;try{document.hidden?SND.ctx.suspend():SND.ctx.resume()}catch(e){}});
 function sndBtnPaint(){const b=$('sndBtn');if(!b)return;b.dataset.m=SND.mode;b.setAttribute('aria-label',tl(['Звук и музыка включены','Только звуки','Звук выключен'][SND.mode]))}
 $('sndBtn').addEventListener('click',e=>{e.stopPropagation();sndInit();SND.mode=(SND.mode+1)%3;try{localStorage.setItem('snowglobe-sound',SND.mode)}catch(_){}
  sndBtnPaint();musicApply();toast(tl(['Звук и музыка включены','Музыка выключена, звуки остались','Звук выключен'][SND.mode]));sfx('click')});
 document.addEventListener('pointerdown',sndInit,{capture:true});
 document.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('#sndBtn'))sfx('click')},true);
-sndBtnPaint();if(DEBUG){window.dbgSND=SND;window.dbgPlay=()=>PLAY[0][0]+":"+PLAY.length}
+sndBtnPaint();if(DEBUG){window.dbgSND=SND;window.dbgMUS=MUS}
 
 render();renderGifts();spawnGifts();
 const LINK_FROM=(/^[rd](\d+)$/.exec(START)||LIVE_IN||[])[LIVE_IN?2:1]||null; // чью ссылку открыли — становимся друзьями
