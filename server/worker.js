@@ -90,8 +90,8 @@ export default {
     /* ===== Ёлки друзей: в гости и подарки ===== */
     if (path === '/friends') return out(await me(db, id));
     if (path === '/visit') {
-      const to = parseInt(body.to, 10);
-      if (!(await isFriend(db, id, to))) return out({ ok: false, error: 'friend' }, 403);
+      const to = await friendId(db, id, body.to);
+      if (!to) return out({ ok: false, error: 'friend' }, 403);
       const f = await db.prepare(`SELECT COALESCE(nick,name) AS n, tree, stage FROM players WHERE id=?1`).bind(to).first();
       if (!f) return out({ ok: false, error: 'nf' }, 404);
       const g = await db.prepare(`SELECT 1 FROM gifts WHERE a=?1 AND b=?2 AND day=?3`).bind(id, to, dayN(now)).first();
@@ -99,9 +99,9 @@ export default {
     }
     if (path === '/gift') {
       // раз в день каждому другу — одна игрушка на его ёлку (x,y — куда повесили, в % картинки ёлки)
-      const to = parseInt(body.to, 10), orn = String(body.orn || '').replace(/[^a-z0-9]/g, '').slice(0, 8);
+      const to = await friendId(db, id, body.to), orn = String(body.orn || '').replace(/[^a-z0-9]/g, '').slice(0, 8);
       const gx = Math.max(0, Math.min(100, +body.x || 50)), gy = Math.max(0, Math.min(100, +body.y || 50));
-      if (!orn || !(await isFriend(db, id, to))) return out({ ok: false, error: 'friend' }, 403);
+      if (!orn || !to) return out({ ok: false, error: 'friend' }, 403);
       const r = await db.prepare(`INSERT OR IGNORE INTO gifts(a,b,orn,x,y,day,created) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(id, to, orn, gx, gy, dayN(now), now).run();
       if (!r.meta.changes) return out({ ok: false, error: 'daily' });
       const f = await db.prepare(`SELECT lang FROM players WHERE id=?1`).bind(to).first();
@@ -226,6 +226,8 @@ async function addFriend(db, a, b, now) {
   await db.prepare(`INSERT OR IGNORE INTO friends(a,b,created) VALUES(?1,?2,?3)`).bind(a, b, now).run();
   await db.prepare(`INSERT OR IGNORE INTO friends(a,b,created) VALUES(?1,?2,?3)`).bind(b, a, now).run();
 }
+/* id друга по присланному номеру. Старые версии игры обрезали длинные Telegram ID до 32 бит — узнаём друга и по такому «обрезку» */
+async function friendId(db, a, raw) { const n = parseInt(raw, 10); if (!Number.isFinite(n)) return 0; const { results } = await db.prepare(`SELECT b FROM friends WHERE a=?1`).bind(a).all(); const f = results.find(r => r.b === n) || results.find(r => (r.b | 0) === (n | 0)); return f ? f.b : 0; }
 const isFriend = async (db, a, b) => !!(Number.isFinite(b) && await db.prepare(`SELECT 1 FROM friends WHERE a=?1 AND b=?2`).bind(a, b).first());
 async function myGifts(db, id) {
   const { results } = await db.prepare(`SELECT g.id AS i, g.orn AS o, g.x, g.y, COALESCE(p.nick, p.name) AS n FROM gifts g JOIN players p ON p.id=g.a WHERE g.b=?1 AND g.seen=0 ORDER BY g.id LIMIT 20`).bind(id).all();
