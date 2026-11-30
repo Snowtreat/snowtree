@@ -164,11 +164,40 @@ function joinLive(code){api('/live/join',{code,info:myInfo()}).then(r=>{
 const shareBtns=k=>`<div class="shr"><button class="btn gold" data-share="${k}">📨 ${tl('Отправить другу')}</button><button class="btn ghost" data-copy="${k}">🔗 ${tl('Скопировать ссылку')}</button></div>`;
 /* ответ сервера: сколько друзей засчитано и кто они. Число приглашённых только растёт */
 let FRIENDS=null;
-function fromServer(r){if(!r||!r.ok)return;if(r.stats)showOnline(r.stats);if(!Array.isArray(r.friends))return;FRIENDS=r.friends;
+function fromServer(r){if(!r||!r.ok)return;if(r.stats)showOnline(r.stats);if(Array.isArray(r.gifts)&&r.gifts.length)setTimeout(()=>receiveGifts(r.gifts),1200);if(!Array.isArray(r.friends))return;FRIENDS=r.friends;
  const n=r.invites|0;if(n>S.invites){const was=S.invites;S.invites=n;save();toast(tl(INV.some(x=>x.n>was&&x.n<=n)?'Друг приглашён! Забери награду':'Друг приглашён'))}
  dots();if(cur==='friends'&&sheet.classList.contains('on'))$('sBody').innerHTML=VIEWS.friends()}
-const friendsHTML=()=>FRIENDS&&FRIENDS.length?`<h3 class="gsec">${tl('Твои друзья в игре')}</h3><div class="list">${FRIENDS.map(f=>`<div class="item"><div><b>${esc(f.n)}</b><small>${STAGES[f.st|0].n}</small></div><small class="invp">${f.ok?'✓':tl('ждём первую дуэль')}</small></div>`).join('')}</div>`:'';
+const friendsHTML0=()=>FRIENDS&&FRIENDS.length?`<h3 class="gsec">${tl('Твои друзья в игре')}</h3><div class="list">${FRIENDS.map(f=>`<div class="item"><div><b>${esc(f.n)}</b><small>${STAGES[f.st|0].n}</small></div><small class="invp">${f.ok?'✓':tl('ждём первую дуэль')}</small></div>`).join('')}</div>`:'';
+/* ёлки друзей: кнопка «В гости» у каждого; 🎁 — сегодня ещё можно подарить игрушку */
+const friendsHTML=()=>{if(!liveOK())return '';if(!FRIENDS)return `<p class="note">${tl('Загружаем друзей…')}</p>`;
+ if(!FRIENDS.length)return `<div class="fr-empty">🎄 ${tl('Позови друзей — сможете ходить друг к другу в гости и вешать игрушки на ёлки!')}</div>`;
+ return `<div class="list">${FRIENDS.map(f=>`<div class="item fr"><div><b>${f.on?'<i class="fr-on"></i>':''}${esc(f.n)}</b><small>${STAGES[f.st|0].n}${f.ok===undefined?'':' · '+(f.ok?'✓ '+tl('засчитан'):tl('ждём первую дуэль'))}</small></div><button class="btn ${f.g?'ghost':'gold'}" data-visit="${f.id|0}">${f.g?'':'🎁 '}${tl('В гости')}</button></div>`).join('')}</div>`};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* ===== Ёлки друзей: в гости и подарки =====
+   VISIT — к кому пришли: {id,n,tree:{st,tr,tp,gar,sk,hero},items,gifted}. Площадь показывает его ёлку, свои подарки/сундук/меню прячутся.
+   Подарок: раз в день каждому другу одна игрушка из коробки; у друга она сама повиснет на ёлке (или ляжет в коробку, если мест нет). */
+let VISIT=null,giftBusy=false;
+function visitFriend(fid){if(!liveOK())return;api('/visit',{to:fid}).then(r=>{if(!r||!r.ok)return toast(tl('Не получилось открыть ёлку друга'));
+ VISIT={id:fid,n:String(r.n||tl('Друг')).slice(0,40),tree:r.tree||{st:0,tr:[]},gifted:!!r.gifted};VISIT.items=(VISIT.tree.tr||[]).map(o=>({id:o[0],x:o[1],y:o[2]})).filter(o=>byId[o.id]);
+ close();document.body.classList.add('visiting');$('visitName').textContent=tl('В гостях: {0}',VISIT.n);$('visitGift').disabled=false;$('visitGift').classList.toggle('done',VISIT.gifted);
+ $('visitHero').src=`img/hero-${VISIT.tree.hero==='f'?'f':'m'}.webp`;sfx('sparkle');render()})}
+function leaveVisit(){if(!VISIT)return;VISIT=null;document.body.classList.remove('visiting');close();render()}
+function hangGift(u){if(!VISIT||giftBusy)return;const o=S.inv.find(x=>x.u===u);if(!o)return;
+ let px=50,py=50;for(let k=0;k<400;k++){const x=15+Math.random()*70,y=12+Math.random()*70;if(onTree(x,y)&&VISIT.items.every(q=>Math.hypot(q.x-x,q.y-y)>9)){px=+x.toFixed(1);py=+y.toFixed(1);break}}
+ giftBusy=true;api('/gift',{to:VISIT.id,orn:o.id,x:px,y:py}).then(r=>{giftBusy=false;if(!VISIT)return;
+  if(r&&r.ok){const i=S.inv.indexOf(o);if(i>=0)S.inv.splice(i,1);save();VISIT.gifted=true;$('visitGift').classList.add('done');VISIT.items.push({id:o.id,x:px,y:py,fresh:true});close();render();sfx('sparkle');sfx('chime');
+   toast(tl('«{0}» уже на ёлке: {1}! Друг получит сообщение 🎁',byId[o.id].n,VISIT.n));const f=(FRIENDS||[]).find(q=>q.id===VISIT.id);if(f)f.g=true}
+  else if(r&&r.error==='daily'){VISIT.gifted=true;close();toast(tl('Сегодня ты уже дарил(а) игрушку этому другу. Завтра — снова!'))}
+  else toast(tl('Не получилось подарить — проверь интернет'))})}
+/* мне подарили: игрушка вешается на ёлку туда, куда её повесил друг (если есть место), иначе — в коробку */
+function receiveGifts(list){if(VISIT)return setTimeout(()=>receiveGifts(list),3000);const loot=[],ids=[];
+ for(const g of list){ids.push(g.i);if(!byId[g.o])continue;const isNew=!owned().has(g.o);give(g.o);const o=S.inv[S.inv.length-1];
+  if(S.tree.length<STAGES[S.stage].s){S.inv.pop();o.x=+g.x||50;o.y=+g.y||50;o.g=1;S.tree.push(o);if(!S.hung.includes(o.id)){S.hung.push(o.id);addGlow(RG[byId[o.id].r])}}
+  loot.push({k:'orn',id:g.o,isNew})}
+ save();render();api('/gift/seen',{ids});if(!loot.length)return;
+ const names=[...new Set(list.map(g=>g.n))].slice(0,3).join(', ');
+ showLoot(list.length===1?tl('{0} повесил(а) тебе подарок!',list[0].n):tl('Подарки от друзей: {0}',names),'img/gift-magic.webp',null,loot)}
+
 /* ===== Ник игрока ===== Копия server/nick.js (сервер проверяет ник ещё раз — менять оба файла вместе).
    Возвращает '' если ник подходит, иначе причину: 'len' | 'chars' | 'bad'.
    Мат и оскорбления ищем после «очистки»: латиница-двойники → кириллица, цифры → буквы,
@@ -247,18 +276,20 @@ const icon=o=>`<img src="img/orn-${o.id}.webp" alt="">`;
 /* маленькая ёлка для экрана дуэли; me — ёлка игрока (со скином) */
 const mini=(st,me)=>`<img src="${me?treeSrc(st):`img/tree-${st+1}-top.webp`}" alt="">`;
 
-function renderTree(st){const ti=$('treeImg'),src=treeSrc(st),sk=skinOn();if(!ti.src.endsWith(src))ti.src=src;
+/* что рисуем: свою ёлку или ёлку друга, к которому пришли в гости (VISIT) */
+function treeData(){if(VISIT){const V=VISIT.tree;return {st:V.st,tree:VISIT.items,topper:V.tp,gon:V.gar,sk:V.sk==='ice'}}return {st:S.stage,tree:S.tree,topper:S.topper,gon:((S.gar||{})[S.stage]||{}).on,sk:skinOn()}}
+function renderTree(st){const D=treeData();st=D.st;const ti=$('treeImg'),sk=D.sk,src=sk?SKIN.img:`img/tree-${st+1}-top.webp`;if(!ti.src.endsWith(src))ti.src=src;
  $('globe').style.setProperty('--th',TH_CQW[st]+'cqw');$('globe').classList.toggle('s5',st===4);$('globe').classList.toggle('skin',sk);
  const tip=sk?SKIN.tip:TIP[st+1];
- const tp=S.topper?TOPS.findIndex(t=>t.id===S.topper)+1:0;$('topG').innerHTML=tp?`<img class="topper" src="img/top-${tp}.webp" alt="" style="left:${tip[0]}%;top:${tip[1]+TOPH[st]*.1}%;height:${TOPH[st]}%">`:'';
- if(!S.gar)S.gar={};const gs=S.gar[st];$('garG').innerHTML=st>=GAR_FROM&&gs&&gs.on?garSVG(st,gs.on):'';
- $('treeG').innerHTML=S.tree.map((o,i)=>`<img class="o${o.u===newU?' new':''}${byId[o.id].r===3?' leg':''}" data-i="${i}" draggable="false" src="img/orn-${o.id}.webp" alt="${byId[o.id].n}" style="left:${o.x}%;top:${o.y}%;--m:${(OSZ[o.id]||1)*[.62,.78,.9,1,1][st]}">`).join('');newU=null}
+ const tp=D.topper?TOPS.findIndex(t=>t.id===D.topper)+1:0;$('topG').innerHTML=tp?`<img class="topper" src="img/top-${tp}.webp" alt="" style="left:${tip[0]}%;top:${tip[1]+TOPH[st]*.1}%;height:${TOPH[st]}%">`:'';
+ $('garG').innerHTML=st>=GAR_FROM&&D.gon&&GT_G.some(g=>g.id===D.gon)?garSVG(st,D.gon):'';
+ $('treeG').innerHTML=D.tree.filter(o=>byId[o.id]).map((o,i)=>`<img class="o${o.u===newU||o.fresh?' new':''}${byId[o.id].r===3?' leg':''}" data-i="${i}" draggable="false" src="img/orn-${o.id}.webp" alt="${byId[o.id].n}" style="left:${o.x}%;top:${o.y}%;--m:${(OSZ[o.id]||1)*[.62,.78,.9,1,1][st]}">`).join('');newU=null}
 let newU=null;
 /* маска ёлки: можно вешать только на ветки */
 const mk=document.createElement('canvas'),mctx=mk.getContext('2d',{willReadFrequently:true});let maskOk=false;
 $('treeImg').addEventListener('load',()=>{try{const im=$('treeImg');mk.width=im.naturalWidth;mk.height=im.naturalHeight;mctx.clearRect(0,0,mk.width,mk.height);mctx.drawImage(im,0,0);mctx.getImageData(0,0,1,1);maskOk=true}catch(e){maskOk=false}
- if(maskOk){let ch=false;for(const o of S.tree){if(!onTree(o.x,o.y)){for(let k=0;k<300;k++){const x=15+Math.random()*70,y=12+Math.random()*70;if(onTree(x,y)){o.x=+x.toFixed(1);o.y=+y.toFixed(1);ch=true;break}}}}if(ch)setTimeout(render,0)}});
-function onTree(px,py){if(maskOk){try{const d=mctx.getImageData(Math.round(px/100*mk.width),Math.round(py/100*mk.height),1,1).data;return d[3]>200&&py<92&&py>(skinOn()?SKIN.topp:TOPP[S.stage+1])}catch(e){}}
+ if(maskOk&&!VISIT){let ch=false;for(const o of S.tree){if(!onTree(o.x,o.y)){for(let k=0;k<300;k++){const x=15+Math.random()*70,y=12+Math.random()*70;if(onTree(x,y)){o.x=+x.toFixed(1);o.y=+y.toFixed(1);ch=true;break}}}}if(ch)setTimeout(render,0)}});
+function onTree(px,py){if(maskOk){try{const d=mctx.getImageData(Math.round(px/100*mk.width),Math.round(py/100*mk.height),1,1).data;const D=treeData();return d[3]>200&&py<92&&py>(D.sk?SKIN.topp:TOPP[D.st+1])}catch(e){}}
  return py>6&&py<84&&Math.abs(px-50)<py*.55}
 if($('treeImg').complete)$('treeImg').dispatchEvent(new Event('load'));
 let placing=null,drag=null,noClick=false;
@@ -270,7 +301,7 @@ function startPlacing(u){if(S.tree.length>=STAGES[S.stage].s)return toast(tl('М
  render()}
 function stopPlacing(){placing=null}
 $('plCancel').onclick=stopPlacing;
-$('treeG').addEventListener('pointerdown',e=>{const el=e.target.closest('.o');if(!el)return;e.preventDefault();e.stopPropagation();el.setPointerCapture(e.pointerId);
+$('treeG').addEventListener('pointerdown',e=>{const el=e.target.closest('.o');if(!el||VISIT)return;e.preventDefault();e.stopPropagation();el.setPointerCapture(e.pointerId);
  const o=S.tree[+el.dataset.i];drag={el,o,sx:e.clientX,sy:e.clientY,moved:false,ox:o.x,oy:o.y};el.classList.add('drag')});
 $('treeG').addEventListener('pointermove',e=>{if(!drag)return;if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>5)drag.moved=true;if(!drag.moved)return;
  const [px,py]=treePct(e);drag.el.style.left=px+'%';drag.el.style.top=py+'%';drag.el.classList.toggle('off',!onTree(px,py));drag.px=px;drag.py=py});
@@ -380,11 +411,11 @@ function step(){
  if(!reduce)requestAnimationFrame(step)}
 step();
 let shakeAt=0;function shakeG(){const now=performance.now();if(now-shakeAt<200)return;shakeAt=now;sfx('rustle');showGrow();const g=$('globe');g.classList.remove('shake');void g.offsetWidth;g.classList.add('shake');burst()}
-$('globe').addEventListener('click',e=>{if(noClick||e.target.closest('.o'))return;shakeG()});$('globe').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();shakeG()}});
+$('globe').addEventListener('click',e=>{if(noClick||VISIT||e.target.closest('.o'))return;shakeG()});$('globe').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();shakeG()}});
 
 /* окна разделов */
 const sheet=$('sheet');let cur='';
-const T={wait:tl('Дуэль с другом'),advent:tl('Адвент-календарь'),tree:tl('Мои игрушки'),shop:tl('Магазин'),duel:tl('Дуэль 1 на 1'),col:tl('Коллекции'),friends:tl('Друзья'),tour:tl('Турнир'),daily:tl('Награды'),lang:tl('Язык')};
+const T={gift:tl('Подарок другу'),wait:tl('Дуэль с другом'),advent:tl('Адвент-календарь'),tree:tl('Мои игрушки'),shop:tl('Магазин'),duel:tl('Дуэль 1 на 1'),col:tl('Коллекции'),friends:tl('Друзья'),tour:tl('Турнир'),daily:tl('Награды'),lang:tl('Язык')};
 function openSheet(k){cur=k;sheet.classList.add('on');sheet.querySelector('.panel').classList.toggle('half',k==='shop');$('sTitle').textContent=T[k];$('sBody').innerHTML=VIEWS[k]()}
 function close(){sheet.classList.remove('on');cur=''}
 $('sClose').onclick=close;sheet.addEventListener('click',e=>{if(e.target===sheet)close()});
@@ -467,14 +498,16 @@ const VIEWS={
   <div class="item"><div><b>${tl('Утреннее сияние ×2')}</b><small>${left?tl('Ещё {0} из 3 побед сегодня дают двойное Сияние',left):tl('На сегодня бонус использован, завтра снова')}</small></div></div></div>`},
  col:()=>{const have=owned();return `<p class="note">${tl('Собери все 5 игрушек коллекции: +20 кристаллов и +80 Сияния.')}</p>`+COLS.map(c=>{const it=CAT.filter(o=>o.col===c.id),n=it.filter(o=>have.has(o.id)).length;
   return `<div class="col${c.r===3?' legcol':''}"><h3>${c.n}<span>${S.colDone.includes(c.id)?tl('собрана ✓'):tl('{0} из 5',n)}</span></h3>${c.r===3?`<p class="note">${tl('Легендарная коллекция — только в магазине, вкладка «Премиум».')}</p>`:''}<div class="grid">${it.map(o=>`<div class="orn r${o.r} ${have.has(o.id)?'':'off'}">${icon(o)}<span>${o.s}</span></div>`).join('')}</div></div>`}).join('')},
+ gift:()=>{const g={};for(const o of S.inv){if(!byId[o.id])continue;(g[o.id]=g[o.id]||[]).push(o.u)}const ids=Object.keys(g);
+  if(!ids.length)return `<p class="note">${tl('В коробке пусто — подарить нечего. Игрушки дают сундуки, подарки под ёлкой и магазин.')}</p>`;
+  return `<p class="note">${tl('Выбери игрушку — она повиснет на ёлке друга ({0}).',esc(VISIT?VISIT.n:''))}</p><div class="gpick">${ids.map(id=>`<button class="gp r${byId[id].r}" data-giftu="${g[id][0]}"><img src="img/orn-${id}.webp" alt=""><b>${byId[id].n}</b>${g[id].length>1?`<i>×${g[id].length}</i>`:''}</button>`).join('')}</div>`},
  wait:()=>`<div class="waitbox"><div class="wspin">❄️</div><p><b>${tl('Ждём друга…')}</b></p><p class="note">${tl('Как только друг откроет ссылку, начнётся бой. Не закрывай это окно.')}</p>${shareBtns('w')}</div>`,
  friends:()=>{const gave=S.giftDay===today();
   /* подарки друзьям заработают вместе с сервером — пока только в тест-режиме */
-  return `${DEBUG?`<div class="item"><div><b>${tl('Подарок другу')}</b><small>${tl('Раз в день можно повесить игрушку на ёлку друга.')}</small></div><button class="btn gold" data-gift ${gave?'disabled':''}>${tl(gave?'Завтра':'Подарить')}</button></div>
+  return `${liveOK()?`<div class="col"><h3>🎄 ${tl('Ёлки друзей')}</h3></div><p class="note">${tl('Заходи в гости и вешай другу игрушку — раз в день каждому.')}</p>${friendsHTML()}`:''}${DEBUG&&!liveOK()?`<div class="item"><div><b>${tl('Подарок другу')}</b><small>${tl('Раз в день можно повесить игрушку на ёлку друга.')}</small></div><button class="btn gold" data-gift ${gave?'disabled':''}>${tl(gave?'Завтра':'Подарить')}</button></div>
   <div class="item" style="margin-top:8px"><div><b>${tl('Тест: подарок от друга')}</b><small>${tl('Так выглядит, когда подарок получаешь ты.')}</small></div><button class="btn ghost" data-getgift>${tl('Получить')}</button></div>`:''}
   <div class="col"><h3>${tl('За приглашения')}<span>${tl('приглашено: {0}',S.invites)}</span></h3></div><p class="note">${tl('Позови друзей в игру — за них крутые награды: кристаллы, подарки и сундуки!')}</p>${shareBtns('r')}<div class="list">${INV.map(r=>{const P=invPrize(r),got=(S.invGot||[]).includes(r.n),ready=S.invites>=r.n&&!got;
    return `<div class="item inv${ready?' ready':''}${got?' got':''}"><img class="invimg" src="${P.img}" alt=""><div><b>${r.n} ${tl(r.n===1?'друг':r.n<5?'друга':'друзей')}</b><small>${tl('{0} кристаллов + {1}',r.cr,P.name)}</small></div>${got?'<b style="color:#7dffb0">✓</b>':ready?`<button class="btn gold" data-invclaim="${r.n}">${tl('Забрать')}</button>`:`<small class="invp">${Math.min(S.invites,r.n)}/${r.n}</small>`}</div>`}).join('')}</div>
-  ${friendsHTML()}
   <p class="note">${tl('Друг засчитается только после своей первой дуэли.')}</p>${DEBUG?`<button class="btn ghost" style="width:100%" data-invite>${tl('Тест: +1 приглашённый друг')}</button>
   <button class="reset" data-reset>${tl(resetArm?'Точно? Нажми ещё раз':'Сбросить весь прогресс (тест)')}</button>`:''}`}
 };
@@ -506,6 +539,8 @@ $('sBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
  if('speed' in b.dataset){const sp=speedPrice();if(S.crys<sp)return toast(tl('Нужно {0} кристаллов',sp));S.crys-=sp;S.chestAt=Date.now();toast(tl('Сундук готов — открывай!'))}
  if('gift' in b.dataset){S.giftDay=today();S.coins+=10;toast(tl('Игрушка улетела другу. +10 монет за доброту'))}
  if('getgift' in b.dataset)toast(tl('Друг повесил тебе «{0}» — она в коробке',give(roll(0)).n));
+ if(b.dataset.visit){visitFriend(+b.dataset.visit);return}
+ if(b.dataset.giftu){hangGift(+b.dataset.giftu);return}
  if(b.dataset.share){shareLink(b.dataset.share);return}
  if(b.dataset.copy){copyLink(b.dataset.copy);return}
  if('invite' in b.dataset){S.invites++;toast(tl(INV.some(r=>r.n===S.invites)?'Друг приглашён! Забери награду':'Друг приглашён'))}
@@ -551,6 +586,8 @@ document.querySelectorAll('[data-hero]').forEach(b=>b.onclick=()=>{const first=!
  if(first)askNick(()=>{if(LIVE_IN){S.tut=0;save();setTimeout(()=>joinLive(LIVE_IN[1]),300)}else setTimeout(startTut,400)});else toast(tl(S.hero==='m'?'Добро пожаловать, Добрый странник!':'Добро пожаловать, Снежная хозяюшка!'))});
 $('ava').onclick=()=>{$('nickEdit').hidden=!S.hero;$('heroPick').classList.add('on')};
 $('nickEdit').onclick=()=>{$('heroPick').classList.remove('on');askNick(null)};
+$('visitHome').onclick=leaveVisit;
+$('visitGift').onclick=()=>{if(!VISIT)return;if(VISIT.gifted)return toast(tl('Сегодня ты уже дарил(а) игрушку этому другу. Завтра — снова!'));openSheet('gift')};
 /* «+» у монет и кристаллов: монеты — магазин; кристаллы пока не продаются (Telegram Stars — позже) — подсказка, где их взять */
 document.querySelectorAll('.ui-top .pill').forEach((p,i)=>{if(!p.querySelector('.plus'))return;p.style.cursor='pointer';p.onclick=()=>{if(p.title===tl('Монеты')||i===0)openSheet('shop');else toast(tl('Кристаллы дают за задания дня, календарь, коллекции и друзей. Скоро — покупка за Telegram Stars ⭐'))}});
 if(!S.hero)$('heroPick').classList.add('on');showAva();
@@ -777,10 +814,13 @@ document.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.c
 sndBtnPaint();if(DEBUG){window.dbgSND=SND;window.dbgPlay=()=>PLAY[0][0]+":"+PLAY.length}
 
 render();renderGifts();spawnGifts();
-api('/hello',{ref:S.ref||null,stage:S.stage,nick:S.nick||null}).then(fromServer); // сервер: отметиться, ник, друзья, онлайн
+const LINK_FROM=(/^[rd](\d+)$/.exec(START)||LIVE_IN||[])[LIVE_IN?2:1]||null; // чью ссылку открыли — становимся друзьями
+let treeSent='';const treeSnap=()=>{const t={st:S.stage,tr:S.tree.map(o=>[o.id,o.x,o.y]),tp:S.topper||'',gar:((S.gar||{})[S.stage]||{}).on||'',sk:skinOn()?'ice':'',hero:S.hero||'m'},j=JSON.stringify(t);if(j===treeSent)return undefined;treeSent=j;return t};
+api('/hello',{ref:S.ref||null,stage:S.stage,nick:S.nick||null,tree:treeSnap(),fr:LINK_FROM}).then(fromServer); // сервер: отметиться, ник, друзья, онлайн
 /* онлайн: раз в минуту, пока игра на экране, отмечаемся на сервере и обновляем счётчики */
-setInterval(()=>{if(!document.hidden)api('/ping').then(fromServer)},60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)api('/ping').then(fromServer)});
+const ping=()=>{const t=treeSnap();api('/ping',t?{tree:t}:{}).then(r=>{if(!r&&t)treeSent='';fromServer(r)})};
+setInterval(()=>{if(!document.hidden)ping()},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)ping();else{const t=treeSnap();if(t)api('/ping',{tree:t})}});
 function afterStart(d){
 if(S.hero&&LIVE_IN)setTimeout(()=>joinLive(LIVE_IN[1]),d); // пришёл по ссылке-вызову — сразу в бой с другом
 else if(S.hero&&S.tut===0)setTimeout(startTut,d); // обучение не досмотрели — продолжаем

@@ -1,4 +1,4 @@
-import { onUpdate, setup, hookSecret } from './bot.js';
+import { onUpdate, setup, hookSecret, notifyGift } from './bot.js';
 import { checkNick, tidyNick } from './nick.js';
 
 /* Сервер «Снежной ёлки» — Cloudflare Worker + база D1.
@@ -69,15 +69,49 @@ export default {
       if (!Number.isFinite(ref) || ref <= 0 || ref === id) ref = null;
       const stage = Math.max(0, Math.min(4, parseInt(body.stage, 10) || 0));
       const nick = body.nick && !checkNick(body.nick) ? tidyNick(body.nick) : null;
-      await db.prepare(`INSERT INTO players(id,name,ref,stage,created,seen,nick) VALUES(?1,?2,?3,?4,?5,?5,?6)
-        ON CONFLICT(id) DO UPDATE SET name=?2, stage=?4, seen=?5, nick=COALESCE(?6,nick)`).bind(id, name, ref, stage, now, nick).run();
-      return out({ ...(await me(db, id)), stats: await ownStats() });
+      const tree = body.tree ? JSON.stringify(cleanTree(body.tree)) : null, lang = lang2(user.language_code);
+      await db.prepare(`INSERT INTO players(id,name,ref,stage,created,seen,nick,tree,lang) VALUES(?1,?2,?3,?4,?5,?5,?6,?7,?8)
+        ON CONFLICT(id) DO UPDATE SET name=?2, stage=?4, seen=?5, nick=COALESCE(?6,nick), tree=COALESCE(?7,tree), lang=?8`).bind(id, name, ref, stage, now, nick, tree, lang).run();
+      // друзья: кто пригласил (новичку) и чью ссылку открыл (любому игроку)
+      const p = await db.prepare(`SELECT ref FROM players WHERE id=?1`).bind(id).first();
+      if (p && p.ref) await addFriend(db, id, p.ref, now);
+      const fr = parseInt(body.fr, 10); if (Number.isFinite(fr) && fr > 0 && fr !== id) await addFriend(db, id, fr, now);
+      return out({ ...(await me(db, id)), gifts: await myGifts(db, id), stats: await ownStats() });
     }
 
     if (path === '/ping') {
       // игрок в игре: отметка «онлайн» (пишем не чаще раза в минуту)
       await db.prepare(`UPDATE players SET seen=?2 WHERE id=?1 AND seen < ?3`).bind(id, now, now - 60).run();
-      return out({ ok: true, stats: await ownStats() });
+      // ёлка изменилась — сохраняем снимок, чтобы друзья видели её в гостях
+      if (body.tree) { const ct = cleanTree(body.tree); await db.prepare(`UPDATE players SET tree=?2, stage=?3 WHERE id=?1`).bind(id, JSON.stringify(ct), ct.st).run(); }
+      return out({ ok: true, gifts: await myGifts(db, id), stats: await ownStats() });
+    }
+
+    /* ===== Ёлки друзей: в гости и подарки ===== */
+    if (path === '/friends') return out(await me(db, id));
+    if (path === '/visit') {
+      const to = parseInt(body.to, 10);
+      if (!(await isFriend(db, id, to))) return out({ ok: false, error: 'friend' }, 403);
+      const f = await db.prepare(`SELECT COALESCE(nick,name) AS n, tree, stage FROM players WHERE id=?1`).bind(to).first();
+      if (!f) return out({ ok: false, error: 'nf' }, 404);
+      const g = await db.prepare(`SELECT 1 FROM gifts WHERE a=?1 AND b=?2 AND day=?3`).bind(id, to, dayN(now)).first();
+      return out({ ok: true, n: f.n, tree: f.tree ? JSON.parse(f.tree) : { st: f.stage | 0, tr: [] }, gifted: !!g });
+    }
+    if (path === '/gift') {
+      // раз в день каждому другу — одна игрушка на его ёлку (x,y — куда повесили, в % картинки ёлки)
+      const to = parseInt(body.to, 10), orn = String(body.orn || '').replace(/[^a-z0-9]/g, '').slice(0, 8);
+      const gx = Math.max(0, Math.min(100, +body.x || 50)), gy = Math.max(0, Math.min(100, +body.y || 50));
+      if (!orn || !(await isFriend(db, id, to))) return out({ ok: false, error: 'friend' }, 403);
+      const r = await db.prepare(`INSERT OR IGNORE INTO gifts(a,b,orn,x,y,day,created) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(id, to, orn, gx, gy, dayN(now), now).run();
+      if (!r.meta.changes) return out({ ok: false, error: 'daily' });
+      const f = await db.prepare(`SELECT lang FROM players WHERE id=?1`).bind(to).first();
+      try { await notifyGift(env, to, (f && f.lang) || 'en', await dname()); } catch (e) { }
+      return out({ ok: true });
+    }
+    if (path === '/gift/seen') {
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map(v => parseInt(v, 10)).filter(Number.isFinite).slice(0, 50);
+      for (const g of ids) await db.prepare(`UPDATE gifts SET seen=1 WHERE id=?1 AND b=?2`).bind(g, id).run();
+      return out({ ok: true });
     }
 
     if (path === '/nick') {
@@ -123,6 +157,7 @@ export default {
         const r = await db.prepare(`UPDATE duels SET b_id=?2,b_name=?3,b_info=?4,state='play',b_seen=?5 WHERE code=?1 AND state='wait'`)
           .bind(code, id, await dname(), info, now).run();
         if (!r.meta.changes) return out({ error: 'gone' }, 410);
+        await addFriend(db, id, d.a_id, now); // сыграли дуэль — теперь друзья
         return out(view(await db.prepare(`SELECT * FROM duels WHERE code=?1`).bind(code).first(), 'b', now));
       }
 
@@ -177,8 +212,30 @@ function cleanInfo(x) {
 
 /* что игра получает о себе: сколько друзей засчитано и кто они */
 async function me(db, id) {
-  const { results } = await db.prepare(`SELECT COALESCE(nick, name) AS name, stage, counted FROM players WHERE ref=?1 ORDER BY created LIMIT 100`).bind(id).all();
-  return { ok: true, invites: results.filter(r => r.counted).length, friends: results.map(r => ({ n: r.name, st: r.stage, ok: !!r.counted })) };
+  const inv = await db.prepare(`SELECT COUNT(*) AS n FROM players WHERE ref=?1 AND counted=1`).bind(id).first();
+  const now = Math.floor(Date.now() / 1000);
+  const { results } = await db.prepare(`SELECT p.id, COALESCE(p.nick, p.name) AS name, p.stage, p.ref, p.counted, p.seen,
+      (SELECT 1 FROM gifts g WHERE g.a=?1 AND g.b=p.id AND g.day=?2) AS gifted
+    FROM friends f JOIN players p ON p.id=f.b WHERE f.a=?1 ORDER BY p.seen DESC LIMIT 100`).bind(id, dayN(now)).all();
+  return { ok: true, invites: inv ? inv.n : 0, friends: results.map(r => ({ id: r.id, n: r.name, st: r.stage, ok: r.ref === id ? !!r.counted : undefined, g: !!r.gifted, on: now - (r.seen || 0) < 300 })) };
+}
+const dayN = now => Math.floor((now + 2 * 3600) / 86400); // «сутки» по Киеву (UTC+2)
+const lang2 = c => { c = String(c || '').slice(0, 2); return ['ru', 'uk', 'en', 'es', 'pt', 'id'].includes(c) ? c : 'en'; };
+async function addFriend(db, a, b, now) {
+  if (!b || a === b) return; const ex = await db.prepare(`SELECT 1 FROM players WHERE id=?1`).bind(b).first(); if (!ex) return;
+  await db.prepare(`INSERT OR IGNORE INTO friends(a,b,created) VALUES(?1,?2,?3)`).bind(a, b, now).run();
+  await db.prepare(`INSERT OR IGNORE INTO friends(a,b,created) VALUES(?1,?2,?3)`).bind(b, a, now).run();
+}
+const isFriend = async (db, a, b) => !!(Number.isFinite(b) && await db.prepare(`SELECT 1 FROM friends WHERE a=?1 AND b=?2`).bind(a, b).first());
+async function myGifts(db, id) {
+  const { results } = await db.prepare(`SELECT g.id AS i, g.orn AS o, g.x, g.y, COALESCE(p.nick, p.name) AS n FROM gifts g JOIN players p ON p.id=g.a WHERE g.b=?1 AND g.seen=0 ORDER BY g.id LIMIT 20`).bind(id).all();
+  return results;
+}
+/* снимок ёлки для гостей: этап, игрушки [id,x,y], верхушка, гирлянда, скин, герой */
+function cleanTree(t) {
+  t = t && typeof t === 'object' ? t : {}; const sid = v => String(v || '').replace(/[^a-z0-9]/g, '').slice(0, 8), num = v => Math.max(-10, Math.min(110, Math.round((+v || 0) * 10) / 10));
+  return { st: Math.max(0, Math.min(4, parseInt(t.st, 10) || 0)), tr: (Array.isArray(t.tr) ? t.tr : []).slice(0, 40).filter(Array.isArray).map(o => [sid(o[0]), num(o[1]), num(o[2])]).filter(o => o[0]),
+    tp: sid(t.tp), gar: sid(t.gar), sk: t.sk === 'ice' ? 'ice' : '', hero: t.hero === 'f' ? 'f' : 'm' };
 }
 
 /* проверка подписи Telegram: https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app */
